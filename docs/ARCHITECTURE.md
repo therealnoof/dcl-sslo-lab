@@ -165,7 +165,7 @@ I ran the markings, extraction and OCR layers, plus the ICAP protocol, end to en
 | Label accuracy, 45 synthetic docs (9 profiles × 5 formats), markings + OCR only | 45/45 |
 | Allow/block accuracy on the same set | 45/45 |
 | Mismarked docs caught as SECRET (`portion_exceeds_banner`) | 5/5 |
-| Spillage flags on unmarked sensitive docs | 0/5 without the semantic layer (expected); needs the real model |
+| Spillage flags on unmarked sensitive docs (UDF, bge-small, 90-doc corpus) | 10/10 caught, 0/20 false alarms |
 | Automated tests (markings, false positives, multipart, policy, spillage logic, ICAP OPTIONS/REQMOD incl. 100-Continue) | 16/16 pass |
 | Simulated SSLO round trip | OPTIONS 200; allowed uploads forwarded with `X-Data-Class`; SECRET/TS/mismarked return a 403 page; events logged with client IP and user |
 | Latency per file (CPU) | Text and Word: 2–110 ms. OCR'd images and scans: about 0.9–1.4 s |
@@ -173,7 +173,7 @@ I ran the markings, extraction and OCR layers, plus the ICAP protocol, end to en
 Still to validate in UDF:
 
 - [x] Run `tools/evaluate.py` with `bge-small` in UDF: 90/90 labels and actions, Tesseract 4.1 OCR included. A fixed score cutoff overlapped (spillage min 0.59 vs clean max 0.63), but the top content category separated all 20 unmarked docs, so spillage now uses a relative rule (`spillage_margin`, top category vs `general`)
-- [ ] Re-run `tools/evaluate.py` with the relative rule and confirm 10/10 spillage caught, 0 false alarms
+- [x] Re-run with the relative rule (UDF, bge-small, 90 docs): 90/90 labels, 90/90 actions, 20/20 expected flags; spillage 10/10 caught, 0/20 false alarms, 0 flags on CUI/CONFIDENTIAL. Margins: spillage min +0.056, clean max -0.015, so `spillage_margin` set to +0.02
 - [ ] Confirm which ICAP headers your SSLO version sends (client IP, user) and how it handles preview and 204
 - [ ] Test each upload path: browser form, `curl -F`, PowerShell, and `PUT`
 - [ ] Check service-down behavior: stop the ICAP server and confirm SSLO fails open or closed as configured

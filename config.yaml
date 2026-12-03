@@ -26,7 +26,7 @@ policy:
   # "general" by at least spillage_margin. Checked only on documents marked at
   # or below spillage_max_level (CUI docs are already controlled).
   spillage_max_level: UNCLASSIFIED
-  spillage_margin: 0.0       # CALIBRATE with tools/evaluate.py (raise to cut false alarms)
+  spillage_margin: 0.02      # UDF calibration: spillage min +0.056, clean max -0.015 (bge-small)
   privacy_margin: 0.0
   spillage_action: log       # log | block  (start with log while you tune)
 
