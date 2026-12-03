@@ -1,10 +1,14 @@
+# Live dashboard on Ubuntu A. Installed by: sudo ./deploy/install.sh classifier
 [Unit]
 Description=DCL lab dashboard
 After=network-online.target
+Wants=network-online.target
 
 [Service]
-User=ubuntu
+User=dcl
+Group=dcl
 WorkingDirectory=/opt/dcl-lab
+Environment=HOME=/var/lib/dcl
 ExecStart=/opt/dcl-lab/.venv/bin/uvicorn dashboard:app --host 0.0.0.0 --port 8090
 Restart=on-failure
 

@@ -18,28 +18,24 @@ Client (Windows/Ubuntu) --HTTPS--> BIG-IP SSLO --HTTPS--> Repo server
 - **Deploying it?** Start with [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): step-by-step UDF build with a check after each phase.
 - **Design and rationale:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Quick start on the Ubuntu classifier host
+## Quick start
+
+Run as root or with sudo. The installer creates a `dcl` service account and runs
+everything as that account, never as root.
 
 ```bash
-sudo apt update && sudo apt install -y python3-venv tesseract-ocr
-python3 -m venv .venv && source .venv/bin/activate
-pip install torch --index-url https://download.pytorch.org/whl/cpu   # CPU-only host
-pip install -r requirements.txt
+sudo git clone https://github.com/therealnoof/dcl-sslo-lab.git /opt/dcl-lab && cd /opt/dcl-lab
 
-python -m pytest -q                                   # 16 tests, no model download
-python datagen/generate_corpus.py --out corpus --per-profile 10
-python tools/evaluate.py --corpus corpus              # downloads bge-small on first run
-python icap_server.py --config config.yaml            # ICAP on :1344
-uvicorn dashboard:app --host 0.0.0.0 --port 8090      # in a second shell
-python tools/icap_client.py corpus/secret_01.txt      # simulate SSLO before wiring BIG-IP
-```
+sudo ./deploy/install.sh classifier            # Ubuntu A: ICAP :1344 + dashboard :8090
+sudo ./deploy/install.sh repo repo.lab.local   # Ubuntu B: HTTPS repository :443
+sudo ./deploy/install.sh all  repo.lab.local   # or everything on one VM
 
-## Repo server (the upload target, behind SSLO)
-
-```bash
-./make_certs.sh repo.lab.local
-sudo .venv/bin/uvicorn repo_server:app --host 0.0.0.0 --port 443 \
-     --ssl-keyfile certs/repo.key --ssl-certfile certs/repo.crt
+# Run lab tools as the service account so files keep the right owner:
+alias dcl='sudo -u dcl -H env HOME=/var/lib/dcl /opt/dcl-lab/.venv/bin/python'
+dcl -m pytest -q -p no:cacheprovider                     # 16 tests
+dcl datagen/generate_corpus.py --out corpus --per-profile 10
+dcl tools/evaluate.py --corpus corpus                     # calibrate spillage_threshold
+dcl tools/icap_client.py sample_corpus/secret_01.txt      # simulate SSLO before wiring BIG-IP
 ```
 
 ## Clients
@@ -65,4 +61,5 @@ Both clients must trust the SSLO signing CA.
 | `tools/icap_client.py` | SSLO simulator for testing |
 | `dashboard.py` | Live decisions view |
 | `repo_server.py` | HTTPS upload target that records the in-flight tag |
-| `systemd/*.service` | Run as services |
+| `deploy/install.sh` | Installer: dcl service account, venv, model download, systemd units (re-runnable) |
+| `systemd/*.service` | Service units (run as `dcl`) |

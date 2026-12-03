@@ -6,6 +6,10 @@ layer it is in. For the design behind this, see [ARCHITECTURE.md](ARCHITECTURE.m
 
 **Time:** about 2 hours the first time, most of it in SSLO.
 
+**Root or not, it doesn't matter.** You can run every command below as root or with
+`sudo`. The install script creates a dedicated `dcl` system account (no login shell),
+gives it `/opt/dcl-lab`, and runs every service as `dcl`, never as root.
+
 ---
 
 ## Phase 0 — Plan the addresses
@@ -31,85 +35,78 @@ Rules that must hold:
 - The repo is **HTTPS**. SSLO ICAP inspects HTTP; an SMB share is not handed to ICAP.
 
 **Scaled-down option (one Ubuntu VM):** run the classifier and the repo on the same VM with two
-NICs, one on `SERVICE_NET` and one on `OUTBOUND_NET`. Everything below still applies; just run
-Phase 1 and Phase 2 on the same host.
+NICs, one on `SERVICE_NET` and one on `OUTBOUND_NET`. Use `sudo ./deploy/install.sh all` in
+place of the two separate installs.
 
 ---
 
 ## Phase 1 — Classifier host (Ubuntu A)
 
-### 1.1 Install packages and the code
+### 1.1 Get the code
 
 ```bash
-sudo apt update
-sudo apt install -y git python3-venv python3-dev tesseract-ocr
-sudo mkdir -p /opt/dcl-lab && sudo chown "$USER" /opt/dcl-lab
-git clone https://github.com/therealnoof/dcl-sslo-lab.git /opt/dcl-lab   # private: use a token or deploy key
+sudo apt update && sudo apt install -y git
+sudo git clone https://github.com/therealnoof/dcl-sslo-lab.git /opt/dcl-lab   # private: token or deploy key
 cd /opt/dcl-lab
-
-python3 -m venv .venv
-source .venv/bin/activate
-pip install --upgrade pip
-pip install torch --index-url https://download.pytorch.org/whl/cpu    # CPU-only; skip on a GPU host
-pip install -r requirements.txt
 ```
 
-On a GPU host (for example a T4), install the CUDA build of PyTorch instead of the CPU line. The
-code uses the GPU automatically.
+Already cloned (as root or anyone else)? Just `cd /opt/dcl-lab && sudo git pull`. The installer
+fixes ownership, including a `.venv` you built by hand earlier.
 
-### 1.2 Check the code works
+### 1.2 Run the installer
 
 ```bash
-python -m pytest -q          # expect: 16 passed
-tesseract --version          # expect: tesseract 4.1 or newer (22.04 ships 4.1.1, 24.04 ships 5.x)
+sudo ./deploy/install.sh classifier
 ```
 
-### 1.3 Download the embedding model once
+It installs Tesseract and Python packages, creates the `dcl` account, builds the virtual
+environment as `dcl`, downloads the embedding model once (into `/var/lib/dcl`), and installs and
+starts `dcl-icap` and `dcl-dashboard`. It picks the CPU-only PyTorch build unless it finds an
+NVIDIA GPU. It ends by printing the status of both services:
 
-The service loads `BAAI/bge-small-en-v1.5` at startup. Download it now while the host has
-internet, so the service never depends on it later:
+```
+  dcl-icap         active
+  dcl-dashboard    active
+```
+
+Safe to re-run at any time, for example after a `git pull`.
+
+### 1.3 A shortcut for running lab tools as `dcl`
+
+Tools that write files (the corpus generator, the evaluator) should run as `dcl`, so the files
+stay owned by the service account. Add this alias to your shell:
 
 ```bash
-python -c "from sentence_transformers import SentenceTransformer as S; S('BAAI/bge-small-en-v1.5')"
+alias dcl='sudo -u dcl -H env HOME=/var/lib/dcl /opt/dcl-lab/.venv/bin/python'
 ```
 
-### 1.4 Build the corpus and calibrate
+### 1.4 Check the code, build the corpus, calibrate
 
 ```bash
-python datagen/generate_corpus.py --out corpus --per-profile 10   # 90 docs + manifest.csv
-python tools/evaluate.py --corpus corpus
+cd /opt/dcl-lab
+dcl -m pytest -q -p no:cacheprovider       # expect: 16 passed
+tesseract --version                        # expect: 4.1 or newer (22.04 ships 4.1.1, 24.04 ships 5.x)
+dcl datagen/generate_corpus.py --out corpus --per-profile 10   # 90 docs + manifest.csv
+dcl tools/evaluate.py --corpus corpus
 ```
 
-Read the last lines of the report:
+Read the last lines of the evaluation report:
 
 ```
 Sensitive-content score  spillage docs: min 0.xx ...
                          clean docs   : max 0.yy ...
 ```
 
-Set `policy.spillage_threshold` in `config.yaml` to a value **between** the clean max and the
-spillage min. Re-run `evaluate.py` and confirm label and action accuracy are 100% and the
-spillage flags fire. If the two ranges overlap, add better seed sentences to `examples/` and repeat.
+Set `policy.spillage_threshold` in `config.yaml` (`sudo nano config.yaml`) to a value **between**
+the clean max and the spillage min. Re-run `evaluate.py` and confirm label and action accuracy
+are 100% and the spillage flags fire. If the two ranges overlap, add better seed sentences to
+`examples/` and repeat. If any `.png` or `.scan.pdf` file shows a label mismatch, that's OCR;
+note the file name.
 
 Leave `spillage_action: log` for the demo unless you deliberately want spillage blocked.
+Apply config changes with `sudo systemctl restart dcl-icap`.
 
-### 1.5 Run as services
-
-```bash
-sudo cp systemd/dcl-icap.service systemd/dcl-dashboard.service /etc/systemd/system/
-# The service files run as User=ubuntu. If you installed as root (files in /opt/dcl-lab
-# owned by root), either change User= to root in both files, or hand the folder over:
-#   sudo chown -R ubuntu:ubuntu /opt/dcl-lab
-# Otherwise the service can't write logs/events.jsonl.
-sudo systemctl daemon-reload
-sudo systemctl enable --now dcl-icap dcl-dashboard
-sudo systemctl status dcl-icap --no-pager      # expect: "ICAP listening on 0.0.0.0:1344"
-```
-
-For an air-gapped host, add `Environment=HF_HUB_OFFLINE=1` under `[Service]` in
-`dcl-icap.service` so the model loads from the local cache only.
-
-### 1.6 Open the firewall (if ufw is on)
+### 1.5 Open the firewall (if ufw is on)
 
 ```bash
 sudo ufw allow from <SERVICE_NET> to any port 1344 proto tcp   # ICAP from SSLO
@@ -118,11 +115,9 @@ sudo ufw allow 8090/tcp                                        # dashboard
 
 ### ✅ Check 1 — the classifier answers like an ICAP server
 
-From any other Linux host with the repo cloned (or from Ubuntu A itself):
-
 ```bash
-python tools/icap_client.py --host <CLASSIFIER_IP> --options
-python tools/icap_client.py --host <CLASSIFIER_IP> sample_corpus/unclassified_01.txt sample_corpus/secret_02.docx
+dcl tools/icap_client.py --host <CLASSIFIER_IP> --options
+dcl tools/icap_client.py --host <CLASSIFIER_IP> sample_corpus/unclassified_01.txt sample_corpus/secret_02.docx
 ```
 
 Expected:
@@ -134,25 +129,23 @@ secret_02.docx        BLOCK (403 page returned)
 ```
 
 Open `http://<CLASSIFIER_IP>:8090`. Both files should appear on the dashboard.
-Then clear the test entries so the demo starts clean: `: > /opt/dcl-lab/logs/events.jsonl`
+Then clear the test entries so the demo starts clean:
+`sudo truncate -s 0 /opt/dcl-lab/logs/events.jsonl`
 
 ---
 
 ## Phase 2 — Repository host (Ubuntu B)
 
 ```bash
-sudo apt update && sudo apt install -y git python3-venv
-sudo mkdir -p /opt/dcl-lab && sudo chown "$USER" /opt/dcl-lab
-git clone https://github.com/therealnoof/dcl-sslo-lab.git /opt/dcl-lab
+sudo apt update && sudo apt install -y git
+sudo git clone https://github.com/therealnoof/dcl-sslo-lab.git /opt/dcl-lab
 cd /opt/dcl-lab
-python3 -m venv .venv && source .venv/bin/activate
-pip install fastapi "uvicorn[standard]" python-multipart     # the repo server needs only these
-
-./make_certs.sh <REPO_NAME>                                  # creates certs/repo.crt + repo.key
-sudo cp systemd/dcl-repo.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now dcl-repo
+sudo ./deploy/install.sh repo <REPO_NAME>
 sudo ufw allow 443/tcp                                       # if ufw is on
 ```
+
+The installer creates the `dcl` account, a self-signed certificate for `<REPO_NAME>`, and the
+`dcl-repo` service. The service binds port 443 as `dcl` through a systemd capability, not as root.
 
 ### ✅ Check 2 — the repo accepts uploads directly
 
@@ -274,9 +267,9 @@ Expected:
 
 ```bash
 # Ubuntu A
-: > /opt/dcl-lab/logs/events.jsonl && sudo systemctl restart dcl-icap
+sudo truncate -s 0 /opt/dcl-lab/logs/events.jsonl && sudo systemctl restart dcl-icap
 # Ubuntu B
-sudo systemctl stop dcl-repo && rm -f /opt/dcl-lab/repo_store/* && sudo systemctl start dcl-repo
+sudo systemctl stop dcl-repo && sudo find /opt/dcl-lab/repo_store -type f -delete && sudo systemctl start dcl-repo
 ```
 
 ### Screens
@@ -295,18 +288,27 @@ Then follow the talk track in [ARCHITECTURE.md → Demo script](ARCHITECTURE.md#
 
 ---
 
+## Updating
+
+```bash
+cd /opt/dcl-lab && sudo git pull && sudo ./deploy/install.sh classifier   # or: repo / all
+```
+
+---
+
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | ICAP service monitor red in SSLO | No route from SSLO to `CLASSIFIER_IP`, ufw blocking 1344, or service not running | `systemctl status dcl-icap`; `sudo ufw status`; from the BIG-IP bash shell, `nc -vz <CLASSIFIER_IP> 1344` |
+| `dcl-icap` fails with "Permission denied" on `logs/` | Files created as root after the install | Re-run `sudo ./deploy/install.sh classifier` (it resets ownership), and use the `dcl` alias for lab tools |
 | Client gets a certificate warning | SSLO CA not trusted on the client | Redo 4.2 / 4.3; restart the browser |
 | Upload works but repo shows "no tag" | Traffic not matching the security policy rule, so it bypassed the ICAP chain | Check the rule matches `REPO_IP`/`REPO_NAME` and uses `dcl_chain`; confirm the client route goes via SSLO |
 | SECRET docs are allowed | Same as above, or `block_at_or_above` changed in `config.yaml` | Check the dashboard: if the file isn't listed, ICAP never saw it |
 | Uploads hang or time out on images/scans | OCR takes about 1 s per page; ICAP timeout too short, or CPU starved | Raise the ICAP service timeout in SSLO; give Ubuntu A 4+ vCPUs |
 | Everything allowed while the classifier is stopped | Service down action is Ignore (fail open) | Expected. Set it to Reset/Drop to demo fail-closed |
-| `semantic layer disabled` in the ICAP log | Model not cached, or sentence-transformers missing | Redo 1.3; the service still runs in markings-only mode |
-| Dashboard empty | Dashboard started from a different folder than the ICAP service | Both must run in `/opt/dcl-lab` (the systemd files do this) |
+| `semantic layer disabled` in the ICAP log | Model not cached (installer warned), or sentence-transformers missing | Re-run the installer with internet access; the service still runs in markings-only mode |
+| `git pull` says "dubious ownership" | Older git, or install script not run yet | Run `sudo git config --system --add safe.directory /opt/dcl-lab` |
 | No user name in logs | SSLO isn't sending `X-Authenticated-User` | Expected without an identity integration; correlate with SSLO logs, or add an access profile |
 
 ### Useful commands
