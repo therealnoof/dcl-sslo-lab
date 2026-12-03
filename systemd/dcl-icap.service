@@ -1,0 +1,14 @@
+# Copy to /etc/systemd/system/, adjust paths/user, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now dcl-icap
+[Unit]
+Description=DCL lab ICAP classifier
+After=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/dcl-lab
+ExecStart=/opt/dcl-lab/.venv/bin/python icap_server.py --config config.yaml
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=DCL lab dashboard
+After=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/dcl-lab
+ExecStart=/opt/dcl-lab/.venv/bin/uvicorn dashboard:app --host 0.0.0.0 --port 8090
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

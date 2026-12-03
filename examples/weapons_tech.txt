@@ -1,0 +1,20 @@
+The seeker head achieves lock at a range of 14 kilometers in clutter.
+Radar cross section was reduced by 30 percent with the new coating.
+Guidance software update corrects the terminal phase drift error.
+The propellant formulation increases burn time by four seconds.
+Jamming resistance improves when the frequency hopping table is extended.
+Test results show the warhead fuzing failed in two of nine trials.
+Engineering drawings for the gimbal assembly are attached to this report.
+Vulnerability: the datalink can be spoofed if the timing source is degraded.
+Maximum effective range against low-observable targets is classified as follows.
+The countermeasure dispenser sequence defeats the infrared threat.
+Hypersonic glide vehicle thermal tiles exceeded design tolerances in testing.
+Source code for the fire control computer is controlled technical data.
+The sonar array detects submarines at twice the previous distance.
+Encryption keys for the tactical radios rotate every twelve hours.
+Penetration depth of the new munition against hardened bunkers improved.
+Satellite payload specifications include resolution and revisit rate.
+Manufacturing tolerances for the turbine blades are export controlled.
+Electronic warfare suite parameters for the escort jammer are listed below.
+The interceptor's kill vehicle divert thrusters need redesign.
+Night vision tube performance data comes from the latest lot acceptance test.

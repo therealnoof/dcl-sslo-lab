@@ -1,0 +1,36 @@
+# config.yaml - every knob for the lab in one place.
+
+icap:
+  listen: 0.0.0.0
+  port: 1344              # standard ICAP port; point the SSLO ICAP service here
+  preview_bytes: 4096     # advertised to SSLO in OPTIONS
+  max_body_mb: 50         # bigger bodies are logged as "not scanned" and allowed
+  tag_header: true        # add X-Data-Class / X-DCL-Request-Id to allowed uploads
+
+ocr: true                 # Tesseract OCR for images and scanned PDFs
+
+semantic:
+  enabled: true           # content-based second opinion (needs sentence-transformers)
+  model: BAAI/bge-small-en-v1.5
+  examples_dir: examples
+  top_k: 3
+
+policy:
+  # Anything marked at or above this level is blocked.
+  # Order: UNCLASSIFIED < CUI < CONFIDENTIAL < SECRET < TOP SECRET
+  block_at_or_above: SECRET
+
+  # Content categories that count as "sensitive" for spillage detection.
+  sensitive_categories: [operations, intelligence, weapons_tech]
+  spillage_threshold: 0.72   # CALIBRATE with tools/evaluate.py for your model
+  privacy_threshold: 0.72
+  spillage_action: log       # log | block  (start with log while you tune)
+
+  unreadable_action: allow   # allow | block   files we can't read (encrypted zip, corrupt)
+  fail_mode: open            # open | closed   if the engine itself errors
+
+logging:
+  events_file: logs/events.jsonl
+  syslog_host:               # e.g. 10.1.20.50 to forward to a SIEM
+  syslog_port: 514
+  syslog_tcp: false

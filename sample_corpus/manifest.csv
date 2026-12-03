@@ -1,0 +1,46 @@
+file,profile,format,expect_level,expect_action,expect_flag
+unclassified_01.txt,unclassified,txt,UNCLASSIFIED,allow,
+unclassified_02.docx,unclassified,docx,UNCLASSIFIED,allow,
+unclassified_03.pdf,unclassified,pdf,UNCLASSIFIED,allow,
+unclassified_04.png,unclassified,png,UNCLASSIFIED,allow,
+unclassified_05.scan.pdf,unclassified,scan.pdf,UNCLASSIFIED,allow,
+cui_privacy_01.txt,cui_privacy,txt,CUI,allow,
+cui_privacy_02.docx,cui_privacy,docx,CUI,allow,
+cui_privacy_03.pdf,cui_privacy,pdf,CUI,allow,
+cui_privacy_04.png,cui_privacy,png,CUI,allow,
+cui_privacy_05.scan.pdf,cui_privacy,scan.pdf,CUI,allow,
+cui_export_01.txt,cui_export,txt,CUI,allow,
+cui_export_02.docx,cui_export,docx,CUI,allow,
+cui_export_03.pdf,cui_export,pdf,CUI,allow,
+cui_export_04.png,cui_export,png,CUI,allow,
+cui_export_05.scan.pdf,cui_export,scan.pdf,CUI,allow,
+confidential_01.txt,confidential,txt,CONFIDENTIAL,allow,
+confidential_02.docx,confidential,docx,CONFIDENTIAL,allow,
+confidential_03.pdf,confidential,pdf,CONFIDENTIAL,allow,
+confidential_04.png,confidential,png,CONFIDENTIAL,allow,
+confidential_05.scan.pdf,confidential,scan.pdf,CONFIDENTIAL,allow,
+secret_01.txt,secret,txt,SECRET,block,
+secret_02.docx,secret,docx,SECRET,block,
+secret_03.pdf,secret,pdf,SECRET,block,
+secret_04.png,secret,png,SECRET,block,
+secret_05.scan.pdf,secret,scan.pdf,SECRET,block,
+top_secret_01.txt,top_secret,txt,TOP SECRET,block,
+top_secret_02.docx,top_secret,docx,TOP SECRET,block,
+top_secret_03.pdf,top_secret,pdf,TOP SECRET,block,
+top_secret_04.png,top_secret,png,TOP SECRET,block,
+top_secret_05.scan.pdf,top_secret,scan.pdf,TOP SECRET,block,
+unmarked_general_01.txt,unmarked_general,txt,UNMARKED,allow,
+unmarked_general_02.docx,unmarked_general,docx,UNMARKED,allow,
+unmarked_general_03.pdf,unmarked_general,pdf,UNMARKED,allow,
+unmarked_general_04.png,unmarked_general,png,UNMARKED,allow,
+unmarked_general_05.scan.pdf,unmarked_general,scan.pdf,UNMARKED,allow,
+unmarked_sensitive_01.txt,unmarked_sensitive,txt,UNMARKED,allow,possible_spillage
+unmarked_sensitive_02.docx,unmarked_sensitive,docx,UNMARKED,allow,possible_spillage
+unmarked_sensitive_03.pdf,unmarked_sensitive,pdf,UNMARKED,allow,possible_spillage
+unmarked_sensitive_04.png,unmarked_sensitive,png,UNMARKED,allow,possible_spillage
+unmarked_sensitive_05.scan.pdf,unmarked_sensitive,scan.pdf,UNMARKED,allow,possible_spillage
+mismarked_01.txt,mismarked,txt,SECRET,block,portion_exceeds_banner
+mismarked_02.docx,mismarked,docx,SECRET,block,portion_exceeds_banner
+mismarked_03.pdf,mismarked,pdf,SECRET,block,portion_exceeds_banner
+mismarked_04.png,mismarked,png,SECRET,block,portion_exceeds_banner
+mismarked_05.scan.pdf,mismarked,scan.pdf,SECRET,block,portion_exceeds_banner

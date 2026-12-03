@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+logs/*.jsonl
+repo_store/
+certs/
+corpus/
+.pytest_cache/

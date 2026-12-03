@@ -1,0 +1,16 @@
+# Core (ICAP server, extraction, markings, dashboard, repo server)
+pyyaml
+pypdf
+python-docx
+pillow
+pytesseract          # also needs the system package: sudo apt install tesseract-ocr
+fastapi
+uvicorn[standard]
+python-multipart
+numpy
+# Semantic layer (optional; pulls in PyTorch). For CPU-only hosts install
+# torch first:  pip install torch --index-url https://download.pytorch.org/whl/cpu
+sentence-transformers>=3.0
+# Corpus generator + tests
+reportlab
+pytest
