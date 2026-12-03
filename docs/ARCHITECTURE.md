@@ -23,7 +23,7 @@ All lab documents are synthetic and fictional. Each one carries a footer saying 
 ```mermaid
 flowchart LR
     C["Client hosts<br/>Windows, Ubuntu"] -- "TLS upload" --> S["BIG-IP SSLO<br/>decrypt + service chain"]
-    S -- "403 if SECRET+" -.-> C
+    S -. "403 if SECRET+" .-> C
     S -- "tagged (X-Data-Class)" --> R["Repo server (HTTPS)<br/>stores allowed files"]
     S -- "ICAP REQMOD :1344" --> K["Classifier service<br/>markings · OCR · semantic · policy"]
     K -- "204 / tag / 403" --> S
