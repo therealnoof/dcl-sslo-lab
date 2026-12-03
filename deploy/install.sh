@@ -128,6 +128,17 @@ else
   for u in "${UNITS[@]}"; do
     printf '  %-16s %s\n' "$u" "$(systemctl is-active "$u")"
   done
+  # The ICAP service loads PyTorch and the model BEFORE it opens port 1344,
+  # so "active" can come 10-30 s before it actually accepts connections.
+  if [[ "$ROLE" != "repo" ]]; then
+    printf '  waiting for ICAP port 1344 '
+    for _ in $(seq 1 90); do
+      if ss -ltn 2>/dev/null | grep -q ':1344 '; then printf ' open\n'; break; fi
+      printf '.'; sleep 1
+    done
+    ss -ltn 2>/dev/null | grep -q ':1344 ' \
+      || { printf '\n'; warn "port 1344 not open after 90 s - check: journalctl -u dcl-icap -n 40"; }
+  fi
 fi
 
 say "Done."
