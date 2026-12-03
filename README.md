@@ -15,6 +15,8 @@ Client (Windows/Ubuntu) --HTTPS--> BIG-IP SSLO --HTTPS--> Repo server
 
 **All sample documents are synthetic and fictional.** Each one carries a footer saying so.
 
+Full reference architecture, SSLO setup steps and demo script: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## Quick start on the Ubuntu classifier host
 
 ```bash
