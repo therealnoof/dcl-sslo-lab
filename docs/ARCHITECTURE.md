@@ -116,6 +116,8 @@ To make the corpus more realistic later, a local LLM can rewrite the body text o
 
 ## UDF lab build
 
+For copy-paste commands, service files and checks at every step, follow [DEPLOYMENT.md](DEPLOYMENT.md). This section is the overview.
+
 Use an SSLO L3 outbound topology. Clients route through SSLO to the repository, and SSLO reaches the classifier on a service network. The repository must speak HTTPS: SSLO's ICAP service inspects HTTP, and an SMB file share would not be decrypted and handed to ICAP.
 
 ### Host roles

@@ -15,7 +15,8 @@ Client (Windows/Ubuntu) --HTTPS--> BIG-IP SSLO --HTTPS--> Repo server
 
 **All sample documents are synthetic and fictional.** Each one carries a footer saying so.
 
-Full reference architecture, SSLO setup steps and demo script: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- **Deploying it?** Start with [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): step-by-step UDF build with a check after each phase.
+- **Design and rationale:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start on the Ubuntu classifier host
 

@@ -1,0 +1,18 @@
+# Repository server (upload target behind SSLO) on Ubuntu B.
+# Copy to /etc/systemd/system/, adjust User/paths, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now dcl-repo
+[Unit]
+Description=DCL lab document repository (HTTPS :443)
+After=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/dcl-lab
+# Lets a non-root user bind port 443.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+ExecStart=/opt/dcl-lab/.venv/bin/uvicorn repo_server:app --host 0.0.0.0 --port 443 \
+    --ssl-keyfile certs/repo.key --ssl-certfile certs/repo.crt
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
