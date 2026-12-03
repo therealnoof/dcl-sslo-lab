@@ -61,7 +61,7 @@ code uses the GPU automatically.
 
 ```bash
 python -m pytest -q          # expect: 16 passed
-tesseract --version          # expect: tesseract 5.x
+tesseract --version          # expect: tesseract 4.1 or newer (22.04 ships 4.1.1, 24.04 ships 5.x)
 ```
 
 ### 1.3 Download the embedding model once
@@ -97,7 +97,10 @@ Leave `spillage_action: log` for the demo unless you deliberately want spillage 
 
 ```bash
 sudo cp systemd/dcl-icap.service systemd/dcl-dashboard.service /etc/systemd/system/
-# Edit User= in both files if your login is not "ubuntu"
+# The service files run as User=ubuntu. If you installed as root (files in /opt/dcl-lab
+# owned by root), either change User= to root in both files, or hand the folder over:
+#   sudo chown -R ubuntu:ubuntu /opt/dcl-lab
+# Otherwise the service can't write logs/events.jsonl.
 sudo systemctl daemon-reload
 sudo systemctl enable --now dcl-icap dcl-dashboard
 sudo systemctl status dcl-icap --no-pager      # expect: "ICAP listening on 0.0.0.0:1344"
