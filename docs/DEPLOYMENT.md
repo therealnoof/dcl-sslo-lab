@@ -17,20 +17,30 @@ gives it `/opt/dcl-lab`, and runs every service as `dcl`, never as root.
 Fill this in for your UDF blueprint before you start. The values shown are
 **examples only**; every command below uses these placeholder names.
 
-| Name used in this guide | Example | Your value |
+| Name used in this guide | This UDF blueprint | Your value |
 | --- | --- | --- |
-| `CLIENT_NET` (client VLAN) | 10.1.10.0/24 | |
-| `SSLO_CLIENT_SELF` (SSLO self IP on client VLAN, client default gateway) | 10.1.10.245 | |
-| `SERVICE_NET` (network SSLO uses to reach the classifier) | 10.1.30.0/24 | |
-| `CLASSIFIER_IP` (Ubuntu A) | 10.1.30.50 | |
-| `OUTBOUND_NET` (SSLO egress VLAN toward the repo) | 10.1.20.0/24 | |
-| `REPO_IP` (Ubuntu B) | 10.1.20.80 | |
+| `CLIENT_NET` (client VLAN, BIG-IP `external`) | 10.1.20.0/24 | |
+| `SSLO_CLIENT_SELF` (BIG-IP self IP on the client VLAN) | 10.1.20.10 | |
+| `SERVICE_NET` (ICAP network, BIG-IP `classifier` VLAN) | 10.1.30.0/24 | |
+| `SSLO_SERVICE_SELF` | 10.1.30.10 | |
+| `CLASSIFIER_IP` (Ubuntu A, second NIC) | 10.1.30.50 | |
+| `OUTBOUND_NET` (egress VLAN toward the repo, BIG-IP `internal`) | 10.1.10.0/24 | |
+| `SSLO_EGRESS_SELF` | 10.1.10.10 | |
+| `REPO_IP` (Ubuntu B, second NIC) | 10.1.10.50 | |
 | `REPO_NAME` | repo.lab.local | |
-| `WIN_CLIENT_IP` | 10.1.10.50 | |
+| Management network (UDF, not used for demo traffic) | 10.1.1.0/24 | |
+
+Every VM also has a management NIC on 10.1.1.0/24. **Demo traffic must never use those
+addresses**: the BIG-IP data plane can't reach the management network, and a client that
+reaches the repo over management bypasses SSLO.
 
 Rules that must hold:
 
-- Clients reach `REPO_IP` **only through SSLO**: their default route is `SSLO_CLIENT_SELF`.
+- Clients reach `REPO_IP` **only through SSLO**. UDF routes between subnets through its own `.1`
+  gateways, so add a specific route for `OUTBOUND_NET` via `SSLO_CLIENT_SELF` on each client
+  (Phase 4). Don't change the client's default route; that would cut off RDP/SSH over management.
+- SSLO egress uses **SNAT automap**, so the repo replies to `SSLO_EGRESS_SELF` on its own subnet
+  instead of out its management default route.
 - SSLO can reach `CLASSIFIER_IP:1344`.
 - The repo is **HTTPS**. SSLO ICAP inspects HTTP; an SMB share is not handed to ICAP.
 
@@ -191,7 +201,8 @@ the wizard in this order.
      because the repo uses a self-signed cert. (Production: import `certs/repo.crt` into the
      trusted CA bundle instead.)
 3. **Services List → Add Service → ICAP**
-   - ICAP device: `CLASSIFIER_IP`, port `1344`
+   - ICAP device: `CLASSIFIER_IP`, port `1344` (the classifier's service-side address, never its
+     management address). If asked for a network, use the existing VLAN/self on `SERVICE_NET`.
    - Request modification URI: `/reqmod`
    - Response modification URI: `/respmod`
    - Preview max length: `4096`
@@ -206,8 +217,9 @@ the wizard in this order.
      Action **Allow**, SSL Forward Proxy action **Intercept**, service chain `dcl_chain`.
    - Leave the default rule as it is (bypass or intercept without a chain).
 6. **Interception Rule:** ingress VLAN = client VLAN.
-7. **Egress Setting:** gateway toward `OUTBOUND_NET`. Use SNAT (automap) unless the repo routes
-   back via SSLO.
+7. **Egress Setting:** egress VLAN = the one on `OUTBOUND_NET`, **SNAT automap**. The gateway can be
+   the default route when the repo is directly connected (as in this blueprint); if your version
+   requires a gateway pool, use the UDF gateway on that subnet (here 10.1.10.1).
 8. **Log Settings:** defaults are fine.
 9. **Summary → Deploy.**
 
@@ -236,7 +248,9 @@ In an **Administrator** PowerShell:
 ```powershell
 certutil -addstore -f Root C:\lab\sslo-ca.crt
 Add-Content C:\Windows\System32\drivers\etc\hosts "<REPO_IP>  <REPO_NAME>"
-route print     # the default route must point at SSLO_CLIENT_SELF
+route -p add <OUTBOUND_NET address> mask 255.255.255.0 <SSLO_CLIENT_SELF>
+#   this blueprint: route -p add 10.1.10.0 mask 255.255.255.0 10.1.20.10
+tracert -d -h 3 <REPO_IP>     # first hop must be SSLO_CLIENT_SELF
 ```
 
 Copy the `sample_corpus` folder and `clients\Send-Docs.ps1` to `C:\lab\` (or clone the repo).
@@ -247,7 +261,8 @@ Copy the `sample_corpus` folder and `clients\Send-Docs.ps1` to `C:\lab\` (or clo
 sudo cp sslo-ca.crt /usr/local/share/ca-certificates/sslo-ca.crt
 sudo update-ca-certificates
 echo "<REPO_IP>  <REPO_NAME>" | sudo tee -a /etc/hosts
-ip route        # default via SSLO_CLIENT_SELF
+sudo ip route add <OUTBOUND_NET> via <SSLO_CLIENT_SELF>   # e.g. 10.1.10.0/24 via 10.1.20.10 (add to netplan to persist)
+ip route get <REPO_IP>                                    # must say "via SSLO_CLIENT_SELF"
 ```
 
 ### ✅ Check 4 — end to end through SSLO
@@ -312,7 +327,7 @@ cd /opt/dcl-lab && sudo git pull && sudo ./deploy/install.sh classifier   # or: 
 | ICAP service monitor red in SSLO | No route from SSLO to `CLASSIFIER_IP`, ufw blocking 1344, or service not running | `systemctl status dcl-icap`; `sudo ufw status`; from the BIG-IP bash shell, `nc -vz <CLASSIFIER_IP> 1344` |
 | `dcl-icap` fails with "Permission denied" on `logs/` | Files created as root after the install | Re-run `sudo ./deploy/install.sh classifier` (it resets ownership), and use the `dcl` alias for lab tools |
 | Client gets a certificate warning | SSLO CA not trusted on the client | Redo 4.2 / 4.3; restart the browser |
-| Upload works but repo shows "no tag" | Traffic not matching the security policy rule, so it bypassed the ICAP chain | Check the rule matches `REPO_IP`/`REPO_NAME` and uses `dcl_chain`; confirm the client route goes via SSLO |
+| Upload works but repo shows "no tag" | Client reached the repo without crossing SSLO (UDF gateway or management path), or the security policy rule didn't match | `tracert -d <REPO_IP>` from the client: first hop must be `SSLO_CLIENT_SELF`; hosts file must point `REPO_NAME` at the data-plane `REPO_IP`; check the rule uses `dcl_chain` |
 | SECRET docs are allowed | Same as above, or `block_at_or_above` changed in `config.yaml` | Check the dashboard: if the file isn't listed, ICAP never saw it |
 | Uploads hang or time out on images/scans | OCR takes about 1 s per page; ICAP timeout too short, or CPU starved | Raise the ICAP service timeout in SSLO; give Ubuntu A 4+ vCPUs |
 | Everything allowed while the classifier is stopped | Service down action is Ignore (fail open) | Expected. Set it to Reset/Drop to demo fail-closed |
