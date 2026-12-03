@@ -93,15 +93,24 @@ dcl tools/evaluate.py --corpus corpus
 Read the last lines of the evaluation report:
 
 ```
-Sensitive-content score  spillage docs: min 0.xx ...
-                         clean docs   : max 0.yy ...
+Label accuracy : 90/90
+Action accuracy: 90/90
+Expected flags raised: 20/20
+Sensitive-minus-general margin  spillage docs: min +0.0xx ...
+                                clean docs   : max -0.0xx ...
+At spillage_margin=+0.000: caught 10/10 spillage docs, false alarms on 0/20 clean docs, 0 spillage flags on CUI/CONFIDENTIAL docs
 ```
 
-Set `policy.spillage_threshold` in `config.yaml` (`sudo nano config.yaml`) to a value **between**
-the clean max and the spillage min. Re-run `evaluate.py` and confirm label and action accuracy
-are 100% and the spillage flags fire. If the two ranges overlap, add better seed sentences to
-`examples/` and repeat. If any `.png` or `.scan.pdf` file shows a label mismatch, that's OCR;
-note the file name.
+How spillage works: a document is flagged when it is UNMARKED or UNCLASSIFIED, its top content
+category is operations, intelligence or weapons_tech, and that score beats the `general` score
+by at least `spillage_margin`. Small embedding models give bunched-up absolute scores, but the
+ranking between categories is reliable, so the rule compares categories rather than using one
+fixed cutoff.
+
+If the report says "Clean separation", you can leave `spillage_margin: 0.0` or set it to the
+suggested value (`sudo nano config.yaml`). If the ranges overlap, add seed sentences to
+`examples/` for the categories being confused and re-run. If any `.png` or `.scan.pdf` file
+shows a label mismatch, that's OCR; note the file name.
 
 Leave `spillage_action: log` for the demo unless you deliberately want spillage blocked.
 Apply config changes with `sudo systemctl restart dcl-icap`.

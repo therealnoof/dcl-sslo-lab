@@ -20,8 +20,16 @@ class Engine:
         p = config["policy"]
         self.block_level = LEVELS[p["block_at_or_above"]]
         self.sensitive_categories = set(p.get("sensitive_categories", []))
-        self.spill_threshold = float(p.get("spillage_threshold", 0.72))
-        self.privacy_threshold = float(p.get("privacy_threshold", 0.72))
+        # Spillage is only checked on documents marked at or below this level.
+        # CUI documents are already controlled, so by default only UNMARKED and
+        # UNCLASSIFIED documents are checked.
+        self.spill_max_level = LEVELS[p.get("spillage_max_level", "UNCLASSIFIED")]
+        # Relative rule: a sensitive category must be the TOP category and beat
+        # the "general" category by this margin. Small embedding models give
+        # bunched-up absolute scores, but the ranking between categories is
+        # reliable, so we compare categories instead of using one fixed cutoff.
+        self.spill_margin = float(p.get("spillage_margin", 0.0))
+        self.privacy_margin = float(p.get("privacy_margin", 0.0))
 
     # ------------------------------------------------------------------ #
     def analyze_file(self, filename, data):
@@ -39,14 +47,15 @@ class Engine:
         elif not ex.text.strip():
             flags.append("no_text_found")
 
-        # Spillage check: content looks sensitive but marking is low or absent.
-        marked_low = mk.level is None or mk.level <= LEVELS["CUI"]
-        sensitive = {c: s for c, s in content["scores"].items()
-                     if c in self.sensitive_categories and s >= self.spill_threshold}
-        if marked_low and sensitive:
+        # Spillage check: content looks sensitive but the marking is low or absent.
+        scores = content["scores"]
+        general = scores.get("general", 0.0)
+        margin = self.sensitive_margin(scores)
+        eligible = mk.level is None or mk.level <= self.spill_max_level
+        if eligible and content["top"] in self.sensitive_categories and margin >= self.spill_margin:
             flags.append("possible_spillage")
-        if (mk.level is None or mk.level == 0) and \
-                content["scores"].get("privacy", 0) >= self.privacy_threshold:
+        if eligible and content["top"] == "privacy" and \
+                scores.get("privacy", 0.0) - general >= self.privacy_margin:
             flags.append("suggest_cui_privacy")
 
         action, reason = self._decide(mk, flags)
@@ -65,10 +74,19 @@ class Engine:
             "content_top": content["top"],
             "content_score": content["top_score"],
             "content_scores": content["scores"],
+            "sensitive_margin": self.sensitive_margin(content["scores"]),
             "flags": flags,
             "action": action,
             "reason": reason,
         }
+
+    def sensitive_margin(self, scores):
+        """Best sensitive-category score minus the 'general' score.
+        Positive = the content looks more sensitive than routine."""
+        sens = [s for c, s in scores.items() if c in self.sensitive_categories]
+        if not sens:
+            return 0.0
+        return round(max(sens) - scores.get("general", 0.0), 4)
 
     def _decide(self, mk, flags):
         """Policy: turn findings into allow / block (see config.yaml)."""

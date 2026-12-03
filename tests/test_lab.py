@@ -85,16 +85,31 @@ class FakeEncoder:
         return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)
 
 
+UNMARKED_INTEL = "Signals intercepts indicate the regiment is preparing to relocate near the source."
+
+
 def test_spillage_flag_with_semantic_layer():
     content = ContentClassifier(ROOT / "examples", encoder=FakeEncoder())
-    eng = Engine(cfg(spillage_threshold=0.3), content)
-    unmarked = "Signals intercepts indicate the regiment is preparing to relocate near the source."
-    r = eng.analyze_file("note.txt", unmarked.encode())
+    eng = Engine(cfg(), content)
+    r = eng.analyze_file("note.txt", UNMARKED_INTEL.encode())
     assert r["level"] == "UNMARKED"
+    assert r["content_top"] == "intelligence" and r["sensitive_margin"] > 0
     assert "possible_spillage" in r["flags"]
     assert r["action"] == "allow"   # spillage_action defaults to log
-    eng_block = Engine(cfg(spillage_threshold=0.3, spillage_action="block"), content)
-    assert eng_block.analyze_file("note.txt", unmarked.encode())["action"] == "block"
+    eng_block = Engine(cfg(spillage_action="block"), content)
+    assert eng_block.analyze_file("note.txt", UNMARKED_INTEL.encode())["action"] == "block"
+
+
+def test_no_spillage_flag_on_cui_or_routine_docs():
+    content = ContentClassifier(ROOT / "examples", encoder=FakeEncoder())
+    eng = Engine(cfg(), content)
+    cui = "CUI//SP-EXPT\n(CUI) " + UNMARKED_INTEL   # sensitive content, but already controlled
+    assert "possible_spillage" not in eng.analyze_file("a.txt", cui.encode())["flags"]
+    routine = "Reminder: the cafeteria will be closed Monday and the town hall is Friday."
+    assert "possible_spillage" not in eng.analyze_file("b.txt", routine.encode())["flags"]
+    # A high margin requirement suppresses the flag.
+    strict = Engine(cfg(spillage_margin=5.0), content)
+    assert "possible_spillage" not in strict.analyze_file("c.txt", UNMARKED_INTEL.encode())["flags"]
 
 
 # ---------------------------------------------------------------- ICAP end to end

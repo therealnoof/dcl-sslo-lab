@@ -81,7 +81,7 @@ Five content categories with 20 seed sentences each: `operations`, `intelligence
 | Marked SECRET or TOP SECRET | Block, return 403 page, log | `block_at_or_above: SECRET` |
 | Portion mark higher than banner | Block at the higher level | Mismarking is treated as the higher marking |
 | UNCLASSIFIED, CUI, CONFIDENTIAL | Allow, add `X-Data-Class` header, log | Set the block threshold to CONFIDENTIAL for stricter enclaves |
-| Unmarked or low marking + sensitive content | Allow and flag `possible_spillage` | Switch `spillage_action` to block after tuning |
+| Unmarked or UNCLASSIFIED + top content category is sensitive (beats `general` by `spillage_margin`) | Allow and flag `possible_spillage` | Switch `spillage_action` to block after tuning |
 | Unmarked + privacy content | Flag `suggest_cui_privacy` | Lead for marking review |
 | Unreadable file (encrypted, corrupt) | Allow, flag | `unreadable_action: block` to fail closed |
 | Engine error | Allow | `fail_mode: closed` to block |
@@ -172,7 +172,8 @@ I ran the markings, extraction and OCR layers, plus the ICAP protocol, end to en
 
 Still to validate in UDF:
 
-- [ ] Run `tools/evaluate.py` with `bge-small` and set `spillage_threshold` between the clean-doc maximum and the spillage-doc minimum
+- [x] Run `tools/evaluate.py` with `bge-small` in UDF: 90/90 labels and actions, Tesseract 4.1 OCR included. A fixed score cutoff overlapped (spillage min 0.59 vs clean max 0.63), but the top content category separated all 20 unmarked docs, so spillage now uses a relative rule (`spillage_margin`, top category vs `general`)
+- [ ] Re-run `tools/evaluate.py` with the relative rule and confirm 10/10 spillage caught, 0 false alarms
 - [ ] Confirm which ICAP headers your SSLO version sends (client IP, user) and how it handles preview and 204
 - [ ] Test each upload path: browser form, `curl -F`, PowerShell, and `PUT`
 - [ ] Check service-down behavior: stop the ICAP server and confirm SSLO fails open or closed as configured

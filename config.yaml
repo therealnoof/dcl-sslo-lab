@@ -22,8 +22,12 @@ policy:
 
   # Content categories that count as "sensitive" for spillage detection.
   sensitive_categories: [operations, intelligence, weapons_tech]
-  spillage_threshold: 0.72   # CALIBRATE with tools/evaluate.py for your model
-  privacy_threshold: 0.72
+  # Spillage = a sensitive category is the TOP content category AND beats
+  # "general" by at least spillage_margin. Checked only on documents marked at
+  # or below spillage_max_level (CUI docs are already controlled).
+  spillage_max_level: UNCLASSIFIED
+  spillage_margin: 0.0       # CALIBRATE with tools/evaluate.py (raise to cut false alarms)
+  privacy_margin: 0.0
   spillage_action: log       # log | block  (start with log while you tune)
 
   unreadable_action: allow   # allow | block   files we can't read (encrypted zip, corrupt)

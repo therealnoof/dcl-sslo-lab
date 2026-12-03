@@ -55,12 +55,15 @@ def main():
             stats["flag_cases"] += 1
             stats["flag_hit"] += row["expect_flag"] in r["flags"]
 
-        # Collect the highest sensitive-category score per doc for threshold tuning.
-        sens = max([r["content_scores"].get(c, 0) for c in cfg["policy"]["sensitive_categories"]] or [0])
+        # Collect (best sensitive score - general score) for margin tuning.
+        # Only documents the spillage check applies to: unmarked / UNCLASSIFIED.
+        margin = r.get("sensitive_margin", 0.0)
         if row["profile"] == "unmarked_sensitive":
-            spill_scores["spill"].append(sens)
-        elif row["profile"] in ("unmarked_general", "unclassified", "cui_privacy"):
-            spill_scores["clean"].append(sens)
+            spill_scores["spill"].append(margin)
+        elif row["profile"] in ("unmarked_general", "unclassified"):
+            spill_scores["clean"].append(margin)
+        if row["profile"] in ("cui_export", "cui_privacy", "confidential") and "possible_spillage" in r["flags"]:
+            stats["false_flags"] += 1
 
         mark = "" if level_ok and action_ok else "  <-- MISMATCH"
         top = f"{r['content_top']} {r['content_score']:.2f}" if r["content_top"] else "-"
@@ -74,9 +77,18 @@ def main():
         print(f"Expected flags raised: {stats['flag_hit']}/{stats['flag_cases']}")
     if content:
         s, c = spill_scores["spill"], spill_scores["clean"]
-        print(f"\nSensitive-content score  spillage docs: min {min(s):.2f} avg {sum(s)/len(s):.2f}")
-        print(f"                         clean docs   : max {max(c):.2f} avg {sum(c)/len(c):.2f}")
-        print("Set policy.spillage_threshold between the clean max and the spillage min.")
+        spill_hits = sum(1 for m in s if m >= engine.spill_margin)
+        clean_hits = sum(1 for m in c if m >= engine.spill_margin)
+        print(f"\nSensitive-minus-general margin  spillage docs: min {min(s):+.3f} avg {sum(s)/len(s):+.3f}")
+        print(f"                                clean docs   : max {max(c):+.3f} avg {sum(c)/len(c):+.3f}")
+        print(f"At spillage_margin={engine.spill_margin:+.3f}: caught {spill_hits}/{len(s)} spillage docs, "
+              f"false alarms on {clean_hits}/{len(c)} clean docs, "
+              f"{stats['false_flags']} spillage flags on CUI/CONFIDENTIAL docs (should be 0)")
+        if min(s) > max(c):
+            print(f"Clean separation. A safe spillage_margin is about {(min(s) + max(c)) / 2:+.3f} "
+                  "(halfway between the clean max and the spillage min).")
+        else:
+            print("Ranges overlap: add seed sentences to examples/ for the categories that are confused, then re-run.")
 
 
 if __name__ == "__main__":

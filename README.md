@@ -34,7 +34,7 @@ sudo ./deploy/install.sh all  repo.lab.local   # or everything on one VM
 alias dcl='sudo -u dcl -H env HOME=/var/lib/dcl /opt/dcl-lab/.venv/bin/python'
 dcl -m pytest -q -p no:cacheprovider                     # 16 tests
 dcl datagen/generate_corpus.py --out corpus --per-profile 10
-dcl tools/evaluate.py --corpus corpus                     # calibrate spillage_threshold
+dcl tools/evaluate.py --corpus corpus                     # accuracy + spillage_margin report
 dcl tools/icap_client.py sample_corpus/secret_01.txt      # simulate SSLO before wiring BIG-IP
 ```
 
