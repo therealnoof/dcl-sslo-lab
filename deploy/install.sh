@@ -102,7 +102,7 @@ if [[ "$ROLE" != "classifier" ]]; then
   if [[ -f "$APP_DIR/certs/repo.crt" ]]; then
     say "Repo certificate already exists"
   else
-    say "Creating a self-signed certificate for $REPO_NAME"
+    say "Creating the repo server certificate for $REPO_NAME (issued by the lab internal CA)"
     (cd "$APP_DIR" && as_svc ./make_certs.sh "$REPO_NAME")
   fi
 fi
