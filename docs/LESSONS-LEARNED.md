@@ -24,6 +24,7 @@ a 403; the browser upload page and `Send-Docs.ps1` both work.
 | 9 | SSLO / TLS | `unable to get local issuer certificate` | Self-signed **CA:FALSE** cert can't act as its own trust anchor in SSLO | Same as 8: SSLO trusts `internal-ca.crt` |
 | 10 | Client TLS | Lab CA trusted, `curl` still `000` | `default.crt` isn't a CA, and `ca-bundle.crt` is the public root bundle | Dedicated lab signing CA with `CA:TRUE` |
 | 11 | Client TLS | Uploads `000` even with trust correct | Windows curl checks revocation; SSLO-issued certs have no CRL/OCSP URL | `--ssl-no-revoke` (default in `Send-Docs.ps1`) |
+| 13 | Repo page | Picked file "doesn't stick" about half the time | The upload page auto-refreshed every 3 s, clearing the file input | Upload page has no auto-refresh; live list moved to `/received`; browser uploads get an HTML result page |
 | 12 | ICAP | Browser page blank; uploads logged twice | Server answered `204` after the full body without `Allow: 204` (RFC 3507 violation); RESPMOD also classified every reply | 204 only when permitted; RESPMOD not scanned unless `respmod_scan: true` |
 
 ## Details worth remembering

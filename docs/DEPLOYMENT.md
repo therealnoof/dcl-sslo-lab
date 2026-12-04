@@ -338,7 +338,7 @@ sudo systemctl stop dcl-repo && sudo find /opt/dcl-lab/repo_store -type f -delet
 ### Screens
 
 1. Dashboard: `http://<CLASSIFIER_IP>:8090`
-2. Repo page: `https://<REPO_NAME>`
+2. Repo upload page: `https://<REPO_NAME>` (no auto-refresh, so a picked file stays selected), and the live list on a second screen: `https://<REPO_NAME>/received` (refreshes every 3 s)
 3. Windows PowerShell in `C:\lab`
 
 ### Run

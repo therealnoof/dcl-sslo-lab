@@ -150,7 +150,7 @@ Scaled-down option: put the classifier and repository on one Ubuntu VM with two 
 ### Demo script (10 minutes)
 
 1. Open three windows: the dashboard (Ubuntu A:8090), the repository page (`https://repo.lab.local`), and the Windows client's PowerShell.
-2. Upload `unclassified_01.txt` from the browser. It lands in the repository, and the page shows `X-Data-Class: UNCLASSIFIED`, the tag added in flight.
+2. Upload `unclassified_01.txt` from the browser (`https://repo.lab.local`). The result page shows the label tagged in flight (`UNCLASSIFIED`) and a reference ID; `https://repo.lab.local/received` lists it live.
 3. Run `Send-Docs.ps1 -Pause 2` over the sample corpus. The audience watches CUI and CONFIDENTIAL documents get tagged, and SECRET and TOP SECRET get blocked with a 403.
 4. Highlight the hard cases: `top_secret_04.png` (a screenshot, read by OCR), `secret_05.scan.pdf` (a scan with no text layer), and `mismarked_*` (an UNCLASSIFIED banner hiding an (S//NF) paragraph).
 5. Show `unmarked_sensitive_*`: allowed, but flagged `possible_spillage` by the content layer, which shows the leads a human reviewer would get.
