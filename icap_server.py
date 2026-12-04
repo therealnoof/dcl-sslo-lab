@@ -279,6 +279,7 @@ class IcapService:
             f"<p><b>File:</b> {names}</p><p><b>Detected label:</b> {html.escape(verdict['highest_label'])}</p>"
             f"<p><b>Reason:</b> {reasons}</p><p><b>Reference:</b> {verdict['request_id']}</p>"
             "<p>This network is not authorized for this information. Contact your security office.</p>"
+            "<p><a href='javascript:history.back()'>Back to upload</a></p>"
             "</body></html>"
         ).encode()
         res_hdr = (

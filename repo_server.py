@@ -89,12 +89,12 @@ def received_table(limit=200):
 
 def result_page(entry):
     """Shown in the browser after an allowed upload."""
-    return (f"<html><head><title>Upload accepted</title>{STYLE}</head><body>"
+    return (f"<html><head><meta http-equiv='refresh' content='4;url=/'><title>Upload accepted</title>{STYLE}</head><body>"
             "<h2>Upload accepted</h2><div class='box'>"
             f"<p><b>File:</b> {html.escape(entry['file'])} ({entry['size']} bytes)</p>"
             f"<p><b>Label tagged in flight:</b> <span class='tag'>{html.escape(entry['x_data_class'])}</span></p>"
             f"<p><b>Reference:</b> {html.escape(entry['request_id'] or '-')}</p></div>"
-            "<p><a href='/'>Upload another file</a> &middot; <a href='/received'>Live list</a></p>"
+            "<p>Returning to the upload page in 4 seconds. <a href='/'>Go now</a></p>"
             "</body></html>")
 
 
@@ -138,48 +138,6 @@ UPLOAD_JS = """
     x.send();
   }
 
-  function show(cls, text) {
-    var r = document.getElementById('result');
-    r.className = 'result ' + cls;
-    r.textContent = text;
-  }
-
-  // Upload in the background instead of leaving the page.
-  document.getElementById('upform').onsubmit = function (ev) {
-    var input = document.getElementById('file');
-    if (!input.files || input.files.length === 0) { show('warn', 'Choose a file first.'); return false; }
-    if (!window.FormData) { return true; }            // very old browser: normal form post
-    if (ev && ev.preventDefault) { ev.preventDefault(); }
-    var name = input.files[0].name, fd = new FormData();
-    fd.append('file', input.files[0]);
-    show('busy', 'Uploading ' + name + ' ...');
-    var x = new XMLHttpRequest();
-    x.open('POST', '/upload', true);
-    x.onreadystatechange = function () {
-      if (x.readyState !== 4) { return; }
-      if (x.status === 200) {
-        var r = JSON.parse(x.responseText);
-        show('ok', 'Accepted: ' + r.file + '  |  label tagged in flight: ' + r.x_data_class +
-             '  |  reference ' + (r.request_id || '-'));
-      } else if (x.status === 403) {
-        // The classifier's block page: show its text, not its HTML.
-        var tmp = document.createElement('div');
-        tmp.innerHTML = x.responseText;
-        var ps = tmp.getElementsByTagName('p'), parts = [];
-        for (var k = 0; k < ps.length && k < 4; k++) {     // file, label, reason, reference
-          parts.push((ps[k].textContent || '').replace(/\\s+/g, ' ').trim());
-        }
-        show('blocked', 'BLOCKED by data classification policy  |  ' + (parts.length ? parts.join('  |  ') : name));
-      } else {
-        show('warn', 'Upload failed (HTTP ' + x.status + ').');
-      }
-      input.value = '';
-      refresh(true);
-    };
-    x.send(fd);
-    return false;
-  };
-
   refresh(true);
   setInterval(function () { refresh(false); }, 3000);
 })();
@@ -188,15 +146,15 @@ UPLOAD_JS = """
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    """Upload page. The list updates itself (JavaScript polling /api/received)
-    without reloading the page, so a picked file is never cleared. Without
-    JavaScript the form still works as a normal post."""
+    """Upload page. Uploads are a normal form post (reliable in IE11). Only the
+    list is updated by JavaScript (polling /api/received), so the page never
+    reloads on its own and a picked file is never cleared."""
     return (f"<html><head><meta http-equiv='X-UA-Compatible' content='IE=edge'>"
             f"<title>Repository</title>{STYLE}</head><body>"
             "<h2>Document repository</h2><div class='box'>"
             "<form id='upform' action='/upload' method='post' enctype='multipart/form-data'>"
             "<input type='file' name='file' id='file'> <button type='submit'>Upload</button></form>"
-            "<div id='result' class='result'></div></div>"
+            "</div>"
             "<h3>Files received <small>(updates automatically)</small></h3>"
             "<table><thead><tr><th>Time (UTC)</th><th>File</th><th>Bytes</th>"
             "<th>X-Data-Class (tagged in flight)</th><th>Request</th></tr></thead><tbody id='rows'></tbody></table>"
