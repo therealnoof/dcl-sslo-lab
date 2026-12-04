@@ -365,6 +365,8 @@ cd /opt/dcl-lab && sudo git pull && sudo ./deploy/install.sh classifier   # or: 
 
 ## Troubleshooting
 
+Background on each of these, from the first UDF build: [LESSONS-LEARNED.md](LESSONS-LEARNED.md).
+
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | ICAP service monitor red in SSLO | No route from SSLO to `CLASSIFIER_IP`, ufw blocking 1344, or service not running | `systemctl status dcl-icap`; `sudo ufw status`; from the BIG-IP bash shell, `nc -vz <CLASSIFIER_IP> 1344` |

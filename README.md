@@ -17,6 +17,7 @@ Client (Windows/Ubuntu) --HTTPS--> BIG-IP SSLO --HTTPS--> Repo server
 
 - **Deploying it?** Start with [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): step-by-step UDF build with a check after each phase.
 - **Design and rationale:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- **What broke during the first UDF build, and why:** [docs/LESSONS-LEARNED.md](docs/LESSONS-LEARNED.md).
 
 ## Quick start
 

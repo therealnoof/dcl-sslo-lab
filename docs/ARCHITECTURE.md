@@ -181,6 +181,8 @@ Still to validate in UDF:
 - [ ] Check service-down behavior: stop the ICAP server and confirm SSLO fails open or closed as configured
 - [ ] Test large files near `max_body_mb` and a multi-page scanned PDF
 
+Lessons from the first UDF build (network bypass, SSLO certificate trust, ICAP 204 handling) are in [LESSONS-LEARNED.md](LESSONS-LEARNED.md).
+
 ## Production scale-up
 
 The production version keeps the same three layers and the same ICAP contract. It adds redundancy, a separate OCR worker pool, managed example sets and SIEM integration. The lab code can stay as is to start; the changes are in deployment and operations.
