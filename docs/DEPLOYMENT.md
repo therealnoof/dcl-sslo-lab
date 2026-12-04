@@ -211,22 +211,17 @@ the wizard in this order.
      Import the key and certificate on the BIG-IP as `dcl-sslo-ca` (**System → Certificate
      Management → SSL Certificate List → Import**, Paste Text), select them here, then delete
      `/tmp/dcl-sslo-ca.key`. The certificate (`dcl-sslo-ca.crt`) is what clients trust in Phase 4.
-   - Server-side: **make SSLO trust the repo's self-signed certificate.** Import
-     `/opt/dcl-lab/certs/repo.crt` (from Ubuntu B) as `dcl-repo`, then build a CA bundle that adds it
-     to the public roots and select it as the server-side **CA Bundle**:
+   - Server-side: **make SSLO trust the repo's internal CA.** `make_certs.sh` (run by the repo
+     installer) issues the repo's server certificate from a small internal CA, like an agency PKI.
+     Import `/opt/dcl-lab/certs/internal-ca.crt` from Ubuntu B as `dcl-repo-ca` (**System →
+     Certificate Management → SSL Certificate List → Import**, Certificate, Paste Text) and select
+     it as the server-side **CA Bundle**. Keep **Untrusted Certificate Response Control = drop**.
 
-     ```bash
-     cat "$(tmsh list sys file ssl-cert ca-bundle.crt cache-path | awk '/cache-path/{print $2}')" \
-         "$(tmsh list sys file ssl-cert dcl-repo.crt  cache-path | awk '/cache-path/{print $2}')" > /var/tmp/dcl-ca-bundle.crt
-     tmsh install sys crypto cert dcl-ca-bundle from-local-file /var/tmp/dcl-ca-bundle.crt
-     ```
-
-     Keep **Untrusted Certificate Response Control = drop**. Why not just set it to "ignore"? With
-     "ignore", SSLO lets the connection through but deliberately signs the client's certificate with
-     an untrusted `CN=Unknown CA`, so clients still fail (`SEC_E_UNTRUSTED_ROOT`). With "drop" and
-     no trust, every connection is reset with `SSL error (unknown_ca(48))`. Trusting the repo
-     certificate is the only setup where clients see a certificate signed by your lab CA. (Production: import `certs/repo.crt` into the
-     trusted CA bundle instead.)
+     Why a CA-issued certificate? Two self-signed variants both fail in SSLO: a self-signed cert
+     marked `CA:TRUE` is trusted, but client-side forging then stalls about 5 s and resets; a
+     self-signed `CA:FALSE` cert is refused with `unable to get local issuer certificate`. And with
+     the untrusted response set to "ignore", SSLO signs the client's certificate with a deliberately
+     untrusted `CN=Unknown CA`, so browsers keep warning.
 3. **Services List → Add Service → ICAP**
    - ICAP device: `CLASSIFIER_IP`, port `1344` (the classifier's service-side address, never its
      management address). If asked for a network, use the existing VLAN/self on `SERVICE_NET`.
@@ -374,11 +369,12 @@ cd /opt/dcl-lab && sudo git pull && sudo ./deploy/install.sh classifier   # or: 
 | --- | --- | --- |
 | ICAP service monitor red in SSLO | No route from SSLO to `CLASSIFIER_IP`, ufw blocking 1344, or service not running | `systemctl status dcl-icap`; `sudo ufw status`; from the BIG-IP bash shell, `nc -vz <CLASSIFIER_IP> 1344` |
 | `dcl-icap` fails with "Permission denied" on `logs/` | Files created as root after the install | Re-run `sudo ./deploy/install.sh classifier` (it resets ownership), and use the `dcl` alias for lab tools |
-| `curl` shows `Recv failure: Connection was reset` during the TLS handshake (even with `-k`) | SSLO's server-side check rejected the repo's self-signed certificate. Confirm with `tmsh modify sys db tm.rstcause.log value enable` and a tcpdump: the RST shows `SSL error (unknown_ca(48))` | Add `repo.crt` to the server-side CA bundle (Phase 3.2) and redeploy |
-| Client sees certificate issuer `CN=Unknown CA` (`SEC_E_UNTRUSTED_ROOT` even with the lab CA trusted) | Server-side validation failed and the untrusted response is "ignore", so SSLO signs with a deliberately untrusted CA | Same fix: trust `repo.crt` in the server-side CA bundle. Check the issuer with the PowerShell `SslStream` snippet in Phase 4 |
+| `curl` shows `Recv failure: Connection was reset` during the TLS handshake (even with `-k`) | SSLO's server-side check rejected the repo certificate. Confirm with `tmsh modify sys db tm.rstcause.log value enable` and a tcpdump: the RST shows `SSL error (unknown_ca(48))` | Import `certs/internal-ca.crt` as the server-side CA bundle (Phase 3.2) and redeploy |
+| Client sees certificate issuer `CN=Unknown CA` (`SEC_E_UNTRUSTED_ROOT` even with the lab CA trusted) | Server-side validation failed and the untrusted response is "ignore", so SSLO signs with a deliberately untrusted CA | Trust `certs/internal-ca.crt` in the server-side CA bundle. `grep -i "Peer cert verify" /var/log/ltm` gives the exact reason. Check the issuer with the PowerShell `SslStream` snippet in Phase 4 |
 | `tcpdump` shows the SYN arriving with an empty `lis=` | No SSLO interception virtual matched: topology not deployed, wrong ingress VLAN, or the interception rule's destination was set to a single address | Interception rule destination `0.0.0.0/0` (or the repo IP), ingress VLAN = client VLAN; redeploy and check `tmsh list ltm virtual one-line \| grep sslo` |
 | Works with `curl -k`, fails without it, even after importing a CA | Wrong certificate imported (for example `ca-bundle.crt`), or SSLO signs with `default.crt`, which isn't a CA | Create and use a real lab CA (Phase 3.2), import that certificate with `certutil` (Phase 4) |
 | With a custom signing CA, the client handshake stalls ~5 s, then resets with `rst_cause="cl side error (No error)"`; the server side completes | SSLO can't sign with that CA (seen in UDF with a `CA:TRUE` CA whose key usage was `critical, keyCertSign, cRLSign`) | Workaround: SSLO's built-in signing plus `-Insecure` / IE "Continue". Fix under test: recreate the CA with `keyUsage=digitalSignature,keyCertSign,cRLSign` (not critical) and `subjectKeyIdentifier=hash`, re-import, redeploy |
+| `/var/log/ltm` shows `unable to get local issuer certificate` for `CN=repo.lab.local` | SSLO trusts a self-signed `CA:FALSE` server cert, which it can't use as its own root, or the repo cert predates the internal-CA script | On Ubuntu B: `git pull`, `sudo rm certs/repo.crt certs/repo.key`, `sudo ./deploy/install.sh repo <REPO_NAME>`; import `certs/internal-ca.crt` as the server-side CA bundle; deploy |
 | Client gets a certificate warning | SSLO CA not trusted on the client | Redo 4.2 / 4.3; restart the browser |
 | Upload works but repo shows "no tag" | Client reached the repo without crossing SSLO (UDF gateway or management path), or the security policy rule didn't match | `tracert -d <REPO_IP>` from the client: first hop must be `SSLO_CLIENT_SELF`; hosts file must point `REPO_NAME` at the data-plane `REPO_IP`; check the rule uses `dcl_chain` |
 | SECRET docs are allowed | Same as above, or `block_at_or_above` changed in `config.yaml` | Check the dashboard: if the file isn't listed, ICAP never saw it |
