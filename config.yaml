@@ -6,6 +6,8 @@ icap:
   preview_bytes: 4096     # advertised to SSLO in OPTIONS
   max_body_mb: 50         # bigger bodies are logged as "not scanned" and allowed
   tag_header: true        # add X-Data-Class / X-DCL-Request-Id to allowed uploads
+  workers: 2              # classifications running at once; extra requests queue
+  dedupe_seconds: 120     # a re-sent identical upload reuses the result instead of re-classifying
   respmod_scan: false     # also classify responses/downloads (RESPMOD). Off: pages and
                           # JSON replies pass through untouched and aren't logged.
 

@@ -15,6 +15,7 @@ technical data. It is a lead for a human reviewer, never a classification
 decision.
 """
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -32,6 +33,9 @@ class ContentClassifier:
             import torch
             from sentence_transformers import SentenceTransformer
 
+            # Keep PyTorch from using every core per call: with several requests
+            # at once that causes heavy contention. A few threads each is faster.
+            torch.set_num_threads(max(1, min(4, (os.cpu_count() or 2) // 2)))
             device = "cuda" if torch.cuda.is_available() else "cpu"
             encoder = SentenceTransformer(model_name, device=device)
             if device == "cuda":

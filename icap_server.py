@@ -16,11 +16,22 @@ Run:  python icap_server.py --config config.yaml
 
 import argparse
 import asyncio
+import hashlib
 import html
 import logging
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+# Tesseract 4.x uses OpenMP and tries to grab every CPU core for each image.
+# With several OCR jobs at once that thrashes the CPU (seen: 45 s per file).
+# One thread per OCR job is much faster overall. Set before any OCR runs;
+# the tesseract subprocess inherits it.
+os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 
 import yaml
 
+from dcl import extract
 from dcl.engine import Engine
 from dcl.eventlog import EventLog
 
@@ -98,6 +109,14 @@ class IcapService:
         self.tag_header = cfg["icap"].get("tag_header", True)
         self.preview = int(cfg["icap"].get("preview_bytes", 4096))
         self.respmod_scan = cfg["icap"].get("respmod_scan", False)
+        # At most this many classifications run at once; others wait their turn.
+        # Running everything in parallel made every job slower (CPU contention).
+        self.executor = ThreadPoolExecutor(max_workers=int(cfg["icap"].get("workers", 2)))
+        # Duplicate protection: a browser re-sends an upload if the reply is slow.
+        # Same file(s) to the same URL -> share the in-flight or recent result.
+        self.dedupe_ttl = int(cfg["icap"].get("dedupe_seconds", 120))
+        self.inflight = {}   # key -> asyncio.Future (classification still running)
+        self.recent = {}     # key -> (expiry time, verdict)
 
     async def handle(self, reader, writer):
         """One TCP connection. SSLO may send several ICAP requests on it."""
@@ -201,6 +220,7 @@ class IcapService:
             "user": icap_hdrs.get("x-authenticated-user", icap_hdrs.get("x-client-username", "")),
         }
 
+        duplicate = False
         if len(body) > self.max_body:
             verdict = {"request_id": "oversize", "verdict": "allow", "highest_label": "NOT SCANNED",
                        "files": [{"filename": url_path, "size": len(body), "action": "allow",
@@ -209,14 +229,13 @@ class IcapService:
         else:
             # Classification is CPU work (OCR, embeddings): run it in a thread
             # so one big PDF doesn't stall every other connection.
-            loop = asyncio.get_running_loop()
             try:
-                verdict = await loop.run_in_executor(
-                    None, self.engine.analyze_request, body,
-                    content_hdrs.get("content-type", ""), url_path,
+                verdict, duplicate = await self.classify(
+                    body, content_hdrs.get("content-type", ""), url_path,
                     content_hdrs.get("content-encoding", ""), meta,
                 )
             except Exception as exc:
+                duplicate = False
                 log.exception("classification failed")
                 fail_closed = self.cfg["policy"].get("fail_mode") == "closed"
                 verdict = {"request_id": "error", "verdict": "block" if fail_closed else "allow",
@@ -224,15 +243,66 @@ class IcapService:
                            "files": [{"filename": url_path, "action": "block" if fail_closed else "allow",
                                       "reason": f"engine error: {exc}", "flags": ["engine_error"]}]}
 
-        self.events.write(verdict)
-        log.info("%s %s -> %s [%s] %sms", meta["client_ip"] or "-", req_line,
-                 verdict["verdict"].upper(), verdict["highest_label"], verdict["latency_ms"])
+        if duplicate:
+            # A retry of an upload that is (or just was) being classified:
+            # reuse the answer, don't log it twice.
+            log.info("%s %s -> %s [%s] duplicate (reused result)", meta["client_ip"] or "-",
+                     req_line, verdict["verdict"].upper(), verdict["highest_label"])
+        else:
+            self.events.write(verdict)
+            timing = ", ".join(f"{f.get('filename', '?')}: extract {f.get('extract_ms', '-')} ms, "
+                               f"content {f.get('content_ms', '-')} ms" for f in verdict.get("files", []))
+            log.info("%s %s -> %s [%s] %sms (%s)", meta["client_ip"] or "-", req_line,
+                     verdict["verdict"].upper(), verdict["highest_label"], verdict["latency_ms"], timing)
 
         if verdict["verdict"] == "block":
             return self.reply_block(writer, verdict)
         if method == "REQMOD" and self.tag_header:
             return self.reply_tagged(writer, http_blocks, body, verdict)
         return self.reply_unchanged(writer, http_blocks, body, allow_204)
+
+    # ------------------------------------------------------------------ #
+    # Classification with duplicate protection and limited concurrency
+    # ------------------------------------------------------------------ #
+    def _dedupe_key(self, body, content_type, url_path, content_encoding):
+        """Fingerprint of the uploaded file(s), ignoring the multipart boundary
+        (a re-sent form may use a new one). Falls back to the raw body."""
+        h = hashlib.sha256(url_path.encode())
+        try:
+            for name, data, _ in extract.split_body(body, content_type, url_path, content_encoding):
+                h.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
+        except Exception:
+            h.update(body)
+        return h.hexdigest()
+
+    async def classify(self, body, content_type, url_path, content_encoding, meta):
+        """Return (verdict, duplicate). Identical uploads share one classification."""
+        loop = asyncio.get_running_loop()
+        key = self._dedupe_key(body, content_type, url_path, content_encoding)
+        now = time.monotonic()
+        for k in [k for k, (exp, _) in self.recent.items() if exp < now]:
+            del self.recent[k]                      # forget expired results
+
+        if key in self.recent:                      # same upload finished recently
+            return self.recent[key][1], True
+        if key in self.inflight:                    # same upload still being classified
+            return await asyncio.shield(self.inflight[key]), True
+
+        future = loop.create_future()
+        self.inflight[key] = future
+        try:
+            verdict = await loop.run_in_executor(
+                self.executor, self.engine.analyze_request, body, content_type,
+                url_path, content_encoding, meta)
+            future.set_result(verdict)
+            self.recent[key] = (time.monotonic() + self.dedupe_ttl, verdict)
+            return verdict, False
+        except Exception as exc:
+            future.set_exception(exc)
+            future.exception()                      # mark retrieved (no "never retrieved" warning)
+            raise
+        finally:
+            self.inflight.pop(key, None)
 
     # ------------------------------------------------------------------ #
     # Responses

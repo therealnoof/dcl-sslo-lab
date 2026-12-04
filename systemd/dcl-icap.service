@@ -10,6 +10,8 @@ Group=dcl
 WorkingDirectory=/opt/dcl-lab
 # HOME holds the Hugging Face model cache (downloaded once by install.sh).
 Environment=HOME=/var/lib/dcl
+# Tesseract 4.x: one OpenMP thread per OCR job (avoids CPU thrashing under load)
+Environment=OMP_THREAD_LIMIT=1
 # Uncomment on an air-gapped host so the model is only read from the cache:
 #Environment=HF_HUB_OFFLINE=1
 ExecStart=/opt/dcl-lab/.venv/bin/python icap_server.py --config config.yaml

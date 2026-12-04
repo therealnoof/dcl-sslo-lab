@@ -26,6 +26,8 @@ a 403; the browser upload page and `Send-Docs.ps1` both work.
 | 11 | Client TLS | Uploads `000` even with trust correct | Windows curl checks revocation; SSLO-issued certs have no CRL/OCSP URL | `--ssl-no-revoke` (default in `Send-Docs.ps1`) |
 | 13 | Repo page | Picked file "doesn't stick" about half the time | The upload page auto-refreshed every 3 s, clearing the file input | Uploads stay a plain form post; JavaScript only redraws the list from `/api/received` (no-store, so IE doesn't cache it). A background XMLHttpRequest upload was tried and dropped: in IE11 through SSLO it re-sent the same POST repeatedly |
 | 12 | ICAP | Browser page blank; uploads logged twice | Server answered `204` after the full body without `Allow: 204` (RFC 3507 violation); RESPMOD also classified every reply | 204 only when permitted; RESPMOD not scanned unless `respmod_scan: true` |
+| 14 | ICAP / performance | Browser upload "hangs and loops"; same file stored ~10 times; ICAP log shows ~45 s per file | A slow classification (OCR + content model on CPU) outlasted the client/SSLO wait; the browser re-sent the POST, and parallel copies competed for CPU, making each slower (snowball) | Duplicate protection (same file reuses the in-flight/recent result), at most `icap.workers` classifications at once, thread limits for Tesseract (`OMP_THREAD_LIMIT=1`) and PyTorch, per-file `extract_ms` / `content_ms` in the log |
+
 
 ## Details worth remembering
 

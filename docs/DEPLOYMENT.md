@@ -381,6 +381,7 @@ Background on each of these, from the first UDF build: [LESSONS-LEARNED.md](LESS
 | Client gets a certificate warning | SSLO CA not trusted on the client | Redo 4.2 / 4.3; restart the browser |
 | Upload works but repo shows "no tag" | Client reached the repo without crossing SSLO (UDF gateway or management path), or the security policy rule didn't match | `tracert -d <REPO_IP>` from the client: first hop must be `SSLO_CLIENT_SELF`; hosts file must point `REPO_NAME` at the data-plane `REPO_IP`; check the rule uses `dcl_chain` |
 | SECRET docs are allowed | Same as above, or `block_at_or_above` changed in `config.yaml` | Check the dashboard: if the file isn't listed, ICAP never saw it |
+| Browser upload hangs, then the same file appears many times | Classification slower than the client waits; the browser re-sends the POST | `journalctl -u dcl-icap -f` shows `extract` vs `content` ms per file. Give Ubuntu A more vCPUs, or lower OCR load; duplicate protection (`icap.dedupe_seconds`) stops the re-sends from piling up |
 | Uploads hang or time out on images/scans | OCR takes about 1 s per page; ICAP timeout too short, or CPU starved | Raise the ICAP service timeout in SSLO; give Ubuntu A 4+ vCPUs |
 | Everything allowed while the classifier is stopped | Service down action is Ignore (fail open) | Expected. Set it to Reset/Drop to demo fail-closed |
 | `semantic layer disabled` in the ICAP log | Model not cached (installer warned), or sentence-transformers missing | Re-run the installer with internet access; the service still runs in markings-only mode |

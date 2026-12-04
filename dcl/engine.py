@@ -34,12 +34,15 @@ class Engine:
     # ------------------------------------------------------------------ #
     def analyze_file(self, filename, data):
         """Classify one file and return a dict describing it."""
+        t0 = time.perf_counter()
         ex = extract.extract_text(filename, data, ocr=self.cfg.get("ocr", True))
+        t1 = time.perf_counter()
         mk = markings.parse(ex.text)
 
         content = {"scores": {}, "top": None, "top_score": 0.0}
         if self.content and ex.text.strip():
             content = self.content.score(ex.text)
+        t2 = time.perf_counter()
 
         flags = list(mk.issues)
         if ex.error:
@@ -78,6 +81,8 @@ class Engine:
             "flags": flags,
             "action": action,
             "reason": reason,
+            "extract_ms": round((t1 - t0) * 1000, 1),   # text extraction / OCR time
+            "content_ms": round((t2 - t1) * 1000, 1),   # markings + content model time
         }
 
     def sensitive_margin(self, scores):

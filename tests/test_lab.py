@@ -255,3 +255,42 @@ def test_regression_no_204_after_full_body(tmp_path):
     page = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 6012\r\n\r\n"
     reply = _raw_icap(port, "RESPMOD", page, b"<p>" + b"z" * 6000 + b"</p>", preview=1024)
     assert reply.startswith(b"ICAP/1.0 200") and b"zzzz" in reply
+
+
+# ---------------------------------------------------------------- retry protection
+class SlowEngine:
+    """Fake engine that takes 0.5 s and counts calls."""
+    def __init__(self):
+        self.calls = 0
+
+    def analyze_request(self, body, ctype, url_path, cenc, meta):
+        self.calls += 1
+        time.sleep(0.5)
+        return {"request_id": f"r{self.calls}", "verdict": "allow", "highest_label": "UNCLASSIFIED",
+                "files": [], "latency_ms": 500, **meta}
+
+
+def test_duplicate_uploads_share_one_classification(tmp_path):
+    import icap_server as srv
+    from dcl.eventlog import EventLog
+    c = cfg()
+    eng = SlowEngine()
+    service = srv.IcapService(eng, EventLog(tmp_path / "e.jsonl"), c)
+
+    def form(boundary, data):   # same file, different multipart boundary (like a browser re-send)
+        return (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.pdf\"\r\n\r\n").encode() \
+            + data + f"\r\n--{boundary}--\r\n".encode()
+
+    async def run():
+        a = service.classify(form("AAA", b"same"), "multipart/form-data; boundary=AAA", "/upload", "", {})
+        b = service.classify(form("BBB", b"same"), "multipart/form-data; boundary=BBB", "/upload", "", {})
+        (v1, d1), (v2, d2) = await asyncio.gather(a, b)       # concurrent: second waits on the first
+        v3, d3 = await service.classify(form("CCC", b"same"), "multipart/form-data; boundary=CCC", "/upload", "", {})
+        v4, d4 = await service.classify(form("DDD", b"other"), "multipart/form-data; boundary=DDD", "/upload", "", {})
+        return (d1, d2, d3, d4), (v1["request_id"], v2["request_id"], v3["request_id"])
+
+    dupes, ids = asyncio.run(run())
+    assert eng.calls == 2                       # "same" once, "other" once
+    assert sorted(dupes[:2]) == [False, True]   # one real, one shared in flight
+    assert dupes[2] is True and dupes[3] is False
+    assert len(set(ids)) == 1                   # all three "same" requests got the same verdict
