@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Request, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 STORE = Path("repo_store")
 STORE.mkdir(exist_ok=True)
@@ -70,7 +70,9 @@ async def put_file(name: str, request: Request):
 STYLE = ("<style>body{font-family:Segoe UI,Arial,sans-serif;margin:24px}"
          "table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px}"
          "th{background:#f0f0f0}.tag{font-weight:bold}.box{border:1px solid #ccc;padding:12px;"
-         "margin-bottom:16px;display:inline-block}</style>")
+         "margin-bottom:16px;display:inline-block}.result{margin-top:10px;padding:6px 8px;font-weight:bold}"
+         ".ok{background:#e5f4e4;color:#1b5e20}.blocked{background:#fbebeb;color:#b71c1c}"
+         ".busy{background:#eef3fb}.warn{background:#fff4e0}</style>")
 
 
 def received_table(limit=200):
@@ -96,16 +98,123 @@ def result_page(entry):
             "</body></html>")
 
 
+# JavaScript for the upload page. Written in old-style JavaScript (ES5:
+# var, function, XMLHttpRequest) so it runs in Internet Explorer 11.
+UPLOAD_JS = """
+(function () {
+  var lastCount = -1;
+
+  // Build the table from the JSON list. textContent keeps file names safe.
+  function render(entries) {
+    var body = document.getElementById('rows');
+    while (body.firstChild) { body.removeChild(body.firstChild); }
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i], tr = document.createElement('tr');
+      var cells = [e.ts.substr(11, 8), e.file, e.size, e.x_data_class, e.request_id];
+      for (var j = 0; j < cells.length; j++) {
+        var td = document.createElement('td');
+        td.textContent = String(cells[j]);
+        if (j === 3) { td.className = 'tag'; }
+        tr.appendChild(td);
+      }
+      body.appendChild(tr);
+    }
+  }
+
+  // Ask the server for the list; redraw only if something new arrived.
+  // The "?t=" timestamp stops IE from caching the request.
+  function refresh(force) {
+    var x = new XMLHttpRequest();
+    x.open('GET', '/api/received?t=' + new Date().getTime(), true);
+    x.onreadystatechange = function () {
+      if (x.readyState === 4 && x.status === 200) {
+        var entries = JSON.parse(x.responseText);
+        if (force || entries.length !== lastCount) {
+          lastCount = entries.length;
+          render(entries);
+        }
+      }
+    };
+    x.send();
+  }
+
+  function show(cls, text) {
+    var r = document.getElementById('result');
+    r.className = 'result ' + cls;
+    r.textContent = text;
+  }
+
+  // Upload in the background instead of leaving the page.
+  document.getElementById('upform').onsubmit = function (ev) {
+    var input = document.getElementById('file');
+    if (!input.files || input.files.length === 0) { show('warn', 'Choose a file first.'); return false; }
+    if (!window.FormData) { return true; }            // very old browser: normal form post
+    if (ev && ev.preventDefault) { ev.preventDefault(); }
+    var name = input.files[0].name, fd = new FormData();
+    fd.append('file', input.files[0]);
+    show('busy', 'Uploading ' + name + ' ...');
+    var x = new XMLHttpRequest();
+    x.open('POST', '/upload', true);
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4) { return; }
+      if (x.status === 200) {
+        var r = JSON.parse(x.responseText);
+        show('ok', 'Accepted: ' + r.file + '  |  label tagged in flight: ' + r.x_data_class +
+             '  |  reference ' + (r.request_id || '-'));
+      } else if (x.status === 403) {
+        // The classifier's block page: show its text, not its HTML.
+        var tmp = document.createElement('div');
+        tmp.innerHTML = x.responseText;
+        var ps = tmp.getElementsByTagName('p'), parts = [];
+        for (var k = 0; k < ps.length && k < 4; k++) {     // file, label, reason, reference
+          parts.push((ps[k].textContent || '').replace(/\\s+/g, ' ').trim());
+        }
+        show('blocked', 'BLOCKED by data classification policy  |  ' + (parts.length ? parts.join('  |  ') : name));
+      } else {
+        show('warn', 'Upload failed (HTTP ' + x.status + ').');
+      }
+      input.value = '';
+      refresh(true);
+    };
+    x.send(fd);
+    return false;
+  };
+
+  refresh(true);
+  setInterval(function () { refresh(false); }, 3000);
+})();
+"""
+
+
 @app.get("/", response_class=HTMLResponse)
 def index():
-    """Upload page. No auto-refresh here: a refresh would clear the file the
-    user just picked. The live, auto-refreshing list is at /received."""
-    return (f"<html><head><title>Repository</title>{STYLE}</head><body>"
+    """Upload page. The list updates itself (JavaScript polling /api/received)
+    without reloading the page, so a picked file is never cleared. Without
+    JavaScript the form still works as a normal post."""
+    return (f"<html><head><meta http-equiv='X-UA-Compatible' content='IE=edge'>"
+            f"<title>Repository</title>{STYLE}</head><body>"
             "<h2>Document repository</h2><div class='box'>"
-            "<form action='/upload' method='post' enctype='multipart/form-data'>"
-            "<input type='file' name='file'> <button type='submit'>Upload</button></form></div>"
-            "<p><a href='/'>Refresh list</a> &middot; <a href='/received'>Live list (auto-refresh)</a></p>"
-            "<h3>Files received</h3>" + received_table() + "</body></html>")
+            "<form id='upform' action='/upload' method='post' enctype='multipart/form-data'>"
+            "<input type='file' name='file' id='file'> <button type='submit'>Upload</button></form>"
+            "<div id='result' class='result'></div></div>"
+            "<h3>Files received <small>(updates automatically)</small></h3>"
+            "<table><thead><tr><th>Time (UTC)</th><th>File</th><th>Bytes</th>"
+            "<th>X-Data-Class (tagged in flight)</th><th>Request</th></tr></thead><tbody id='rows'></tbody></table>"
+            f"<script>{UPLOAD_JS}</script></body></html>")
+
+
+@app.get("/api/received")
+def api_received(limit: int = 200):
+    """Files received, newest first, as JSON (used by the upload page)."""
+    entries = []
+    if INDEX.exists():
+        for line in reversed(INDEX.read_text().splitlines()[-limit:]):
+            try:
+                entries.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    # no-store: IE otherwise caches repeated GETs and the list never changes
+    return JSONResponse(entries, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/received", response_class=HTMLResponse)
