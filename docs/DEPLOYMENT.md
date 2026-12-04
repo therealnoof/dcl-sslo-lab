@@ -196,7 +196,21 @@ the wizard in this order.
 1. **Topology Properties:** L3 Outbound. Protocol: TCP. IP family: IPv4.
 2. **SSL Configuration**
    - Client-side: choose the **CA certificate and key** SSLO uses to forge server certificates.
-     Note which one. You export it to the clients in Phase 4.
+     **Don't use `/Common/default.crt`**: it's the device's self-signed certificate, not a CA, so
+     clients reject the certificates SSLO issues even after trusting it. Create a lab CA instead
+     (on any Ubuntu host with OpenSSL 3):
+
+     ```bash
+     openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes \
+       -keyout /tmp/dcl-sslo-ca.key -out /tmp/dcl-sslo-ca.crt \
+       -subj "/CN=DCL Lab SSLO CA/O=F5 Lab" \
+       -addext "basicConstraints=critical,CA:TRUE" \
+       -addext "keyUsage=critical,keyCertSign,cRLSign"
+     ```
+
+     Import the key and certificate on the BIG-IP as `dcl-sslo-ca` (**System → Certificate
+     Management → SSL Certificate List → Import**, Paste Text), select them here, then delete
+     `/tmp/dcl-sslo-ca.key`. The certificate (`dcl-sslo-ca.crt`) is what clients trust in Phase 4.
    - Server-side: for the lab, set **Untrusted** and **Expired** certificate response control to
      **ignore**, because the repo uses a self-signed cert. If you skip this, every connection is
      reset with `SSL error (unknown_ca(48))`. (Production: import `certs/repo.crt` into the
@@ -238,9 +252,15 @@ If the monitor is red, see Troubleshooting.
 
 ### 4.1 Export the SSLO signing CA
 
-On the BIG-IP: **System → Certificate Management → Traffic Certificate Management → SSL
-Certificate List**, open the CA chosen in 3.2, and export the **certificate** (not the key).
-Save it as `sslo-ca.crt`.
+Use the CA certificate from 3.2 (`dcl-sslo-ca.crt`), **not** `ca-bundle.crt` (that's the BIG-IP's
+public root bundle) and not `default.crt`. To print it from the BIG-IP:
+
+```bash
+tmsh list ltm profile client-ssl recursive one-line | grep -i sslo | grep -o "proxy-ca-cert [^ ]*"
+cat "$(tmsh list sys file ssl-cert dcl-sslo-ca.crt cache-path | awk '/cache-path/{print $2}')"
+```
+
+Save the PEM text as `sslo-ca.crt` on each client.
 
 ### 4.2 Windows client
 
@@ -329,6 +349,7 @@ cd /opt/dcl-lab && sudo git pull && sudo ./deploy/install.sh classifier   # or: 
 | `dcl-icap` fails with "Permission denied" on `logs/` | Files created as root after the install | Re-run `sudo ./deploy/install.sh classifier` (it resets ownership), and use the `dcl` alias for lab tools |
 | `curl` shows `Recv failure: Connection was reset` during the TLS handshake (even with `-k`) | SSLO's server-side check rejected the repo's self-signed certificate. Confirm with `tmsh modify sys db tm.rstcause.log value enable` and a tcpdump: the RST shows `SSL error (unknown_ca(48))` | SSLO **SSL Configuration → Server-side**: set **Untrusted** and **Expired** certificate response control to **ignore** and redeploy, or import `certs/repo.crt` into the server-side CA bundle |
 | `tcpdump` shows the SYN arriving with an empty `lis=` | No SSLO interception virtual matched: topology not deployed, wrong ingress VLAN, or the interception rule's destination was set to a single address | Interception rule destination `0.0.0.0/0` (or the repo IP), ingress VLAN = client VLAN; redeploy and check `tmsh list ltm virtual one-line \| grep sslo` |
+| Works with `curl -k`, fails without it, even after importing a CA | Wrong certificate imported (for example `ca-bundle.crt`), or SSLO signs with `default.crt`, which isn't a CA | Create and use a real lab CA (Phase 3.2), import that certificate with `certutil` (Phase 4) |
 | Client gets a certificate warning | SSLO CA not trusted on the client | Redo 4.2 / 4.3; restart the browser |
 | Upload works but repo shows "no tag" | Client reached the repo without crossing SSLO (UDF gateway or management path), or the security policy rule didn't match | `tracert -d <REPO_IP>` from the client: first hop must be `SSLO_CLIENT_SELF`; hosts file must point `REPO_NAME` at the data-plane `REPO_IP`; check the rule uses `dcl_chain` |
 | SECRET docs are allowed | Same as above, or `block_at_or_above` changed in `config.yaml` | Check the dashboard: if the file isn't listed, ICAP never saw it |
