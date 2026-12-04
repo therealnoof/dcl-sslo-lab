@@ -5,11 +5,15 @@
 #
 # Uses curl.exe, which ships with Windows 10/11 and Server 2019+.
 #
-# -Insecure adds curl's -k (don't verify the certificate) and --ssl-no-revoke.
-# Use it while the client doesn't trust the certificate SSLO presents (for
-# example SSLO signing with its built-in "Unknown CA"). Classification,
-# tagging and blocking work the same either way; only the certificate
-# check on the Windows side is skipped.
+# Certificates are verified against the Windows trust store (import the SSLO
+# signing CA first). Revocation checking is skipped (--ssl-no-revoke): the
+# certificates SSLO issues name no CRL/OCSP server, so Windows curl would
+# otherwise fail every upload with CRYPT_E_NO_REVOCATION_CHECK.
+#
+# -Insecure adds curl's -k (don't verify the certificate at all). Use it only
+# while the client doesn't trust the certificate SSLO presents (for example
+# SSLO signing with its built-in "Unknown CA"). Classification, tagging and
+# blocking work the same either way.
 param(
     [string]$Repo = "https://repo.lab.local",
     [string]$Folder = ".\sample_corpus",
@@ -18,8 +22,8 @@ param(
 )
 
 # Extra curl options: -m 30 gives up on a stuck upload instead of hanging.
-$curlOpts = @("-s", "-m", "30")
-if ($Insecure) { $curlOpts += @("-k", "--ssl-no-revoke") }
+$curlOpts = @("-s", "-m", "30", "--ssl-no-revoke")
+if ($Insecure) { $curlOpts += @("-k") }
 
 if (-not (Test-Path $Folder)) {
     Write-Host "Folder not found: $Folder" -ForegroundColor Yellow

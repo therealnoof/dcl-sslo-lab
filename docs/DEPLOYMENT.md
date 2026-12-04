@@ -309,8 +309,8 @@ validate the repo's certificate (see Troubleshooting).
 From the Windows client:
 
 ```powershell
-curl.exe -s -F "file=@C:\lab\sample_corpus\unclassified_01.txt" https://<REPO_NAME>/upload
-curl.exe -s -o NUL -w "%{http_code}" -F "file=@C:\lab\sample_corpus\secret_02.docx" https://<REPO_NAME>/upload
+curl.exe -s --ssl-no-revoke -F "file=@C:\lab\sample_corpus\unclassified_01.txt" https://<REPO_NAME>/upload
+curl.exe -s --ssl-no-revoke -o NUL -w "%{http_code}" -F "file=@C:\lab\sample_corpus\secret_02.docx" https://<REPO_NAME>/upload
 ```
 
 Expected:
@@ -375,6 +375,7 @@ cd /opt/dcl-lab && sudo git pull && sudo ./deploy/install.sh classifier   # or: 
 | Works with `curl -k`, fails without it, even after importing a CA | Wrong certificate imported (for example `ca-bundle.crt`), or SSLO signs with `default.crt`, which isn't a CA | Create and use a real lab CA (Phase 3.2), import that certificate with `certutil` (Phase 4) |
 | Client handshake stalls ~5 s, then resets with `rst_cause="cl side error (No error)"`; the server side completes | SSLO trusts a **self-signed** repo certificate marked `CA:TRUE` (what a plain `openssl req -x509` creates) and can't forge the client certificate from it. Root cause found in UDF; the custom signing CA was not the problem | Use the internal-CA-issued repo certificate from `make_certs.sh` and trust `internal-ca.crt` server-side (Phase 3.2) |
 | `/var/log/ltm` shows `unable to get local issuer certificate` for `CN=repo.lab.local` | SSLO trusts a self-signed `CA:FALSE` server cert, which it can't use as its own root, or the repo cert predates the internal-CA script | On Ubuntu B: `git pull`, `sudo rm certs/repo.crt certs/repo.key`, `sudo ./deploy/install.sh repo <REPO_NAME>`; import `certs/internal-ca.crt` as the server-side CA bundle; deploy |
+| Windows `curl` returns `000` with a trusted CA; `-v` shows `CRYPT_E_NO_REVOCATION_CHECK` | SSLO-issued certificates list no revocation server, and Windows curl checks revocation by default | Add `--ssl-no-revoke` (`Send-Docs.ps1` does this by default). Browsers soft-fail this check |
 | Client gets a certificate warning | SSLO CA not trusted on the client | Redo 4.2 / 4.3; restart the browser |
 | Upload works but repo shows "no tag" | Client reached the repo without crossing SSLO (UDF gateway or management path), or the security policy rule didn't match | `tracert -d <REPO_IP>` from the client: first hop must be `SSLO_CLIENT_SELF`; hosts file must point `REPO_NAME` at the data-plane `REPO_IP`; check the rule uses `dcl_chain` |
 | SECRET docs are allowed | Same as above, or `block_at_or_above` changed in `config.yaml` | Check the dashboard: if the file isn't listed, ICAP never saw it |
