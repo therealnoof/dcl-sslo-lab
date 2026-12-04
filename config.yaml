@@ -6,6 +6,8 @@ icap:
   preview_bytes: 4096     # advertised to SSLO in OPTIONS
   max_body_mb: 50         # bigger bodies are logged as "not scanned" and allowed
   tag_header: true        # add X-Data-Class / X-DCL-Request-Id to allowed uploads
+  respmod_scan: false     # also classify responses/downloads (RESPMOD). Off: pages and
+                          # JSON replies pass through untouched and aren't logged.
 
 ocr: true                 # Tesseract OCR for images and scanned PDFs
 

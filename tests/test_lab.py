@@ -153,3 +153,105 @@ def test_icap_reqmod(icap_server, doc, expected):
     reply = icap_client.reqmod("127.0.0.1", port, "doc.txt", doc.encode())
     assert icap_client.summarize(reply).startswith(expected)
     assert events.exists() and events.read_text().strip()
+
+
+# ---------------------------------------------------------------- ICAP 204 rules (RFC 3507)
+def _raw_icap(port, method, http_hdr, body, preview=None, allow_204=False, send_rest=True):
+    """Send one ICAP request by hand and return the raw reply."""
+    import socket as s
+    sec = "res" if method == "RESPMOD" else "req"
+    hdr = http_hdr.encode()
+    if method == "RESPMOD":
+        req = b"GET / HTTP/1.1\r\nHost: repo.lab.local\r\n\r\n"
+        enc = f"req-hdr=0, res-hdr={len(req)}, res-body={len(req) + len(hdr)}"
+        hdr = req + hdr
+    else:
+        enc = f"req-hdr=0, req-body={len(hdr)}"
+    lines = [f"{method} icap://127.0.0.1:{port}/{method.lower()} ICAP/1.0", "Host: 127.0.0.1", f"Encapsulated: {enc}"]
+    if allow_204:
+        lines.append("Allow: 204")
+    if preview is not None:
+        lines.append(f"Preview: {preview}")
+    msg = ("\r\n".join(lines) + "\r\n\r\n").encode() + hdr
+    chunk = lambda b: (f"{len(b):x}\r\n".encode() + b + b"\r\n") if b else b""
+    with s.create_connection(("127.0.0.1", port), timeout=10) as c:
+        if preview is None:
+            c.sendall(msg + chunk(body) + b"0\r\n\r\n")
+        else:
+            first, rest = body[:preview], body[preview:]
+            c.sendall(msg + chunk(first) + (b"0; ieof\r\n\r\n" if not rest else b"0\r\n\r\n"))
+            if rest:
+                reply = c.recv(65536)
+                if not reply.startswith(b"ICAP/1.0 100"):
+                    return reply
+                c.sendall(chunk(rest) + b"0\r\n\r\n")
+        data = b""
+        while b"\r\n\r\n" not in data or (b"-body=" in data.split(b"\r\n\r\n")[0] and not data.endswith(b"0\r\n\r\n")):
+            part = c.recv(65536)
+            if not part:
+                break
+            data += part
+        return data
+
+
+PAGE = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 40\r\n\r\n"
+PAGE_BODY = b"<html><body>Repository page</body></html>"[:40]
+
+
+def test_respmod_no_allow204_no_preview_echoes_body(icap_server):
+    # The blank-page bug: without "Allow: 204" and outside preview, we must
+    # send the response back, not a body-less 204.
+    reply = _raw_icap(icap_server[0], "RESPMOD", PAGE, PAGE_BODY)
+    assert reply.startswith(b"ICAP/1.0 200")
+    assert b"Repository page" in reply
+
+
+def test_respmod_in_preview_may_204(icap_server):
+    reply = _raw_icap(icap_server[0], "RESPMOD", PAGE, PAGE_BODY, preview=0)
+    assert reply.startswith(b"ICAP/1.0 204")      # answered during the preview: allowed
+
+
+def test_reqmod_past_preview_without_allow204_never_204(icap_server):
+    # Upload larger than the preview, client didn't allow 204: reply must carry the request.
+    body = b"UNCLASSIFIED\n(U) " + b"x" * 6000 + b"\nUNCLASSIFIED"
+    http = "POST /files/a.txt HTTP/1.1\r\nHost: repo.lab.local\r\nContent-Type: text/plain\r\n\r\n"
+    reply = _raw_icap(icap_server[0], "REQMOD", http, body, preview=1024)
+    assert reply.startswith(b"ICAP/1.0 200")
+    assert b"X-Data-Class: UNCLASSIFIED" in reply and b"xxxx" in reply
+
+
+def _start_server(c, logfile):
+    """Start an ICAP server with a custom config on a free port."""
+    import icap_server as srv
+    from dcl.eventlog import EventLog
+    service = srv.IcapService(Engine(c), EventLog(logfile), c)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    loop = asyncio.new_event_loop()
+
+    async def run():
+        server = await asyncio.start_server(service.handle, "127.0.0.1", port)
+        async with server:
+            await server.serve_forever()
+
+    threading.Thread(target=lambda: loop.run_until_complete(run()), daemon=True).start()
+    time.sleep(0.4)
+    return port
+
+
+def test_regression_no_204_after_full_body(tmp_path):
+    """The exact blank-page case: preview sent, body longer than the preview,
+    no 'Allow: 204', reply not modified (tagging off / RESPMOD scanned).
+    The old code answered 204 here; the reply must carry the message."""
+    c = cfg()
+    c["icap"]["tag_header"] = False
+    c["icap"]["respmod_scan"] = True
+    port = _start_server(c, tmp_path / "e.jsonl")
+    big = b"UNCLASSIFIED\n(U) " + b"y" * 6000 + b"\nUNCLASSIFIED"
+    http = "POST /files/b.txt HTTP/1.1\r\nHost: repo.lab.local\r\nContent-Type: text/plain\r\n\r\n"
+    reply = _raw_icap(port, "REQMOD", http, big, preview=1024)
+    assert reply.startswith(b"ICAP/1.0 200") and b"yyyy" in reply
+    page = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 6012\r\n\r\n"
+    reply = _raw_icap(port, "RESPMOD", page, b"<p>" + b"z" * 6000 + b"</p>", preview=1024)
+    assert reply.startswith(b"ICAP/1.0 200") and b"zzzz" in reply

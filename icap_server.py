@@ -97,6 +97,7 @@ class IcapService:
         self.max_body = int(cfg["icap"].get("max_body_mb", 50)) * 1024 * 1024
         self.tag_header = cfg["icap"].get("tag_header", True)
         self.preview = int(cfg["icap"].get("preview_bytes", 4096))
+        self.respmod_scan = cfg["icap"].get("respmod_scan", False)
 
     async def handle(self, reader, writer):
         """One TCP connection. SSLO may send several ICAP requests on it."""
@@ -151,17 +152,34 @@ class IcapService:
             http_blocks[name] = await reader.readexactly(next_off - off)
         body_kind = sections[-1][0]  # req-body, res-body or null-body
 
+        # When may we answer "204 No Content" (= "unchanged, use your copy")?
+        # RFC 3507: only if the client sent "Allow: 204", OR while we are still
+        # inside the preview (before we sent "100 Continue"). Answering 204 after
+        # the full body without "Allow: 204" leaves the client with no body,
+        # which showed up as a blank page in the browser.
+        client_allows_204 = "204" in icap_hdrs.get("allow", "")
+        in_preview = "preview" in icap_hdrs
+
         # Read the body, honouring the preview handshake.
         body = b""
         if body_kind != "null-body":
             body, ieof = await read_chunked(reader)
-            if "preview" in icap_hdrs and not ieof:
+            if in_preview and not ieof:
+                # Responses (downloads) aren't scanned unless enabled: answer 204
+                # now, while still in the preview, where 204 is always allowed.
+                if method == "RESPMOD" and not self.respmod_scan:
+                    return self.reply_204(writer)
                 writer.write(b"ICAP/1.0 100 Continue\r\n\r\n")
                 await writer.drain()
                 rest, _ = await read_chunked(reader)
                 body += rest
+                in_preview = False      # past the preview now: 204 needs "Allow: 204"
+        allow_204 = client_allows_204 or in_preview
 
-        allow_204 = "204" in icap_hdrs.get("allow", "") or "preview" in icap_hdrs
+        # Responses aren't classified unless icap.respmod_scan is true. This lab
+        # is about uploads; scanning every page and JSON reply only adds noise.
+        if method == "RESPMOD" and not self.respmod_scan:
+            return self.reply_unchanged(writer, http_blocks, body, allow_204)
 
         # Nothing to classify (GET, empty POST, etc.) -> let it through quickly.
         if not body:
@@ -219,11 +237,14 @@ class IcapService:
     # ------------------------------------------------------------------ #
     # Responses
     # ------------------------------------------------------------------ #
+    def reply_204(self, writer):
+        """'No modification needed' - the client forwards its own copy."""
+        writer.write(f"ICAP/1.0 204 No Content\r\nISTag: {ISTAG}\r\nEncapsulated: null-body=0\r\n\r\n".encode())
+
     def reply_unchanged(self, writer, http_blocks, body, allow_204):
         if allow_204:
-            writer.write(f"ICAP/1.0 204 No Content\r\nISTag: {ISTAG}\r\nEncapsulated: null-body=0\r\n\r\n".encode())
-            return
-        # Client didn't allow 204: echo the original message back.
+            return self.reply_204(writer)
+        # 204 not permitted here: echo the original message back unchanged.
         self._echo(writer, http_blocks, body)
 
     def reply_tagged(self, writer, http_blocks, body, verdict):
