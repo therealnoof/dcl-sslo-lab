@@ -174,6 +174,7 @@ Still to validate in UDF:
 
 - [x] Run `tools/evaluate.py` with `bge-small` in UDF: 90/90 labels and actions, Tesseract 4.1 OCR included. A fixed score cutoff overlapped (spillage min 0.59 vs clean max 0.63), but the top content category separated all 20 unmarked docs, so spillage now uses a relative rule (`spillage_margin`, top category vs `general`)
 - [x] Re-run with the relative rule (UDF, bge-small, 90 docs): 90/90 labels, 90/90 actions, 20/20 expected flags; spillage 10/10 caught, 0/20 false alarms, 0 flags on CUI/CONFIDENTIAL. Margins: spillage min +0.056, clean max -0.015, so `spillage_margin` set to +0.02
+- [x] End to end through BIG-IP SSLO in UDF (L3 outbound, transparent): UNCLASSIFIED upload forwarded with `X-Data-Class: UNCLASSIFIED`; SECRET//NOFORN upload blocked with 403 before reaching the repo
 - [ ] Confirm which ICAP headers your SSLO version sends (client IP, user) and how it handles preview and 204
 - [ ] Test each upload path: browser form, `curl -F`, PowerShell, and `PUT`
 - [ ] Check service-down behavior: stop the ICAP server and confirm SSLO fails open or closed as configured
