@@ -352,6 +352,10 @@ sudo systemctl stop dcl-repo && sudo find /opt/dcl-lab/repo_store -type f -delet
 .\Send-Docs.ps1 -Repo https://<REPO_NAME> -Folder .\sample_corpus -Pause 2
 ```
 
+If the client doesn't trust the certificate SSLO presents yet, add `-Insecure` (curl `-k`).
+Classification, tagging and blocking work the same; only the Windows certificate check is skipped.
+In IE, click **Continue to this website** once.
+
 Then follow the talk track in [ARCHITECTURE.md → Demo script](ARCHITECTURE.md#demo-script-10-minutes).
 
 ---
@@ -374,6 +378,7 @@ cd /opt/dcl-lab && sudo git pull && sudo ./deploy/install.sh classifier   # or: 
 | Client sees certificate issuer `CN=Unknown CA` (`SEC_E_UNTRUSTED_ROOT` even with the lab CA trusted) | Server-side validation failed and the untrusted response is "ignore", so SSLO signs with a deliberately untrusted CA | Same fix: trust `repo.crt` in the server-side CA bundle. Check the issuer with the PowerShell `SslStream` snippet in Phase 4 |
 | `tcpdump` shows the SYN arriving with an empty `lis=` | No SSLO interception virtual matched: topology not deployed, wrong ingress VLAN, or the interception rule's destination was set to a single address | Interception rule destination `0.0.0.0/0` (or the repo IP), ingress VLAN = client VLAN; redeploy and check `tmsh list ltm virtual one-line \| grep sslo` |
 | Works with `curl -k`, fails without it, even after importing a CA | Wrong certificate imported (for example `ca-bundle.crt`), or SSLO signs with `default.crt`, which isn't a CA | Create and use a real lab CA (Phase 3.2), import that certificate with `certutil` (Phase 4) |
+| With a custom signing CA, the client handshake stalls ~5 s, then resets with `rst_cause="cl side error (No error)"`; the server side completes | SSLO can't sign with that CA (seen in UDF with a `CA:TRUE` CA whose key usage was `critical, keyCertSign, cRLSign`) | Workaround: SSLO's built-in signing plus `-Insecure` / IE "Continue". Fix under test: recreate the CA with `keyUsage=digitalSignature,keyCertSign,cRLSign` (not critical) and `subjectKeyIdentifier=hash`, re-import, redeploy |
 | Client gets a certificate warning | SSLO CA not trusted on the client | Redo 4.2 / 4.3; restart the browser |
 | Upload works but repo shows "no tag" | Client reached the repo without crossing SSLO (UDF gateway or management path), or the security policy rule didn't match | `tracert -d <REPO_IP>` from the client: first hop must be `SSLO_CLIENT_SELF`; hosts file must point `REPO_NAME` at the data-plane `REPO_IP`; check the rule uses `dcl_chain` |
 | SECRET docs are allowed | Same as above, or `block_at_or_above` changed in `config.yaml` | Check the dashboard: if the file isn't listed, ICAP never saw it |
