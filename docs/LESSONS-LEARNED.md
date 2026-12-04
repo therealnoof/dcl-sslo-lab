@@ -1,4 +1,4 @@
-# Lessons Learned — UDF bring-up, Dec 3 2026
+# Lessons Learned — AI-Assisted Data Classification with SSLO, UDF bring-up (Dec 3 2026)
 
 What broke while building this lab in UDF (BIG-IP SSLO, L3 outbound, transparent proxy),
 how each problem showed up, how it was found, and what changed in the repo. The fixes are

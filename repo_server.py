@@ -27,7 +27,7 @@ STORE = Path("repo_store")
 STORE.mkdir(exist_ok=True)
 INDEX = STORE / "_received.jsonl"
 
-app = FastAPI(title="Lab document repository")
+app = FastAPI(title="AI-Assisted Data Classification with SSLO - document repository")
 
 
 def record(name, size, request):

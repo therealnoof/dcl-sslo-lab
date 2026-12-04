@@ -1,4 +1,6 @@
-# DCL Lab — Data Classification in Flight (SSLO + ICAP)
+# AI-Assisted Data Classification with SSLO
+
+*Internal short name: `dcl` (service names, paths, the `dcl` account).*
 
 Classify documents as they cross the network, log the label, tag allowed
 uploads with `X-Data-Class`, and block SECRET and above.

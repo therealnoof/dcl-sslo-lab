@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# deploy/install.sh - install the DCL lab as a proper service, whoever runs it.
+# deploy/install.sh - install AI-Assisted Data Classification with SSLO (internal name: dcl) as proper services, whoever runs it.
 #
 # Usage (from the cloned repo, as root or with sudo):
 #   sudo ./deploy/install.sh classifier      # Ubuntu A: ICAP server + dashboard

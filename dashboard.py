@@ -18,7 +18,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
 EVENTS = Path("logs/events.jsonl")
-app = FastAPI(title="DCL dashboard")
+app = FastAPI(title="AI-Assisted Data Classification with SSLO - dashboard")
 
 # Colors by level so the room can read the screen from the back.
 LEVEL_COLORS = {"TOP SECRET": "#f5a623", "SECRET": "#d0021b", "CONFIDENTIAL": "#2e64d6",
@@ -67,7 +67,7 @@ def index():
 
     summary = " · ".join(f"{e(k)}: {v}" for k, v in levels.most_common())
     return f"""<!doctype html><html><head><meta charset='utf-8'>
-<meta http-equiv='refresh' content='3'><title>Data classification in flight</title>
+<meta http-equiv='refresh' content='3'><title>AI-Assisted Data Classification with SSLO</title>
 <style>
  body{{font-family:system-ui,sans-serif;margin:24px;background:#fafafa;color:#222}}
  h1{{font-size:20px;margin:0 0 4px}} .sub{{color:#666;margin-bottom:16px}}
@@ -78,7 +78,7 @@ def index():
  th{{background:#f0f0f0}} .lvl{{color:#fff;border-radius:4px;padding:2px 6px;font-weight:600;font-size:12px}}
  tr.block .act{{color:#d0021b;font-weight:700}} tr.allow .act{{color:#2e7d32;font-weight:700}}
 </style></head><body>
-<h1>Data classification in flight</h1>
+<h1>AI-Assisted Data Classification with SSLO</h1>
 <div class='sub'>SSLO decrypt → ICAP → classifier · refreshes every 3 s · synthetic exercise data</div>
 <div class='tiles'><div class='tile'><b>{len(events)}</b>files inspected</div>
 <div class='tile'><b style='color:#d0021b'>{counts.get('block', 0)}</b>blocked</div>

@@ -1,6 +1,6 @@
 # ICAP classifier on Ubuntu A. Installed by: sudo ./deploy/install.sh classifier
 [Unit]
-Description=DCL lab ICAP classifier
+Description=AI-Assisted Data Classification with SSLO - ICAP classifier
 After=network-online.target
 Wants=network-online.target
 

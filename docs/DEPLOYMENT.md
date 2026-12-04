@@ -1,4 +1,4 @@
-# Deployment Guide — Data Classification in Flight (UDF)
+# Deployment Guide — AI-Assisted Data Classification with SSLO (UDF)
 
 Step-by-step build of the SSLO + ICAP classifier demo in UDF. Do the phases in
 order. Each phase ends with a check, so if something breaks you know which

@@ -37,7 +37,7 @@ from dcl.eventlog import EventLog
 
 log = logging.getLogger("icap")
 ISTAG = '"dcl-lab-1"'          # service tag; change it when the policy changes
-SERVICE = "DCL Lab Data Classification 1.0"
+SERVICE = "AI-Assisted Data Classification with SSLO 1.0"
 
 
 # ---------------------------------------------------------------------- #

@@ -1,7 +1,7 @@
 # Repository server (upload target behind SSLO) on Ubuntu B.
 # Installed by: sudo ./deploy/install.sh repo
 [Unit]
-Description=DCL lab document repository (HTTPS :443)
+Description=AI-Assisted Data Classification with SSLO - document repository (HTTPS :443)
 After=network-online.target
 Wants=network-online.target
 

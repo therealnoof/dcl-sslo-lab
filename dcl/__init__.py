@@ -1,1 +1,1 @@
-"""dcl - Data Classification in-fLight lab package."""
+"""dcl - AI-Assisted Data Classification with SSLO (internal package name)."""

@@ -1,4 +1,4 @@
-# Data Classification in Flight — SSLO + ICAP Reference Architecture
+# AI-Assisted Data Classification with SSLO — Reference Architecture
 
 Dec 2, 2026 · Live version: <https://claude.ai/artifact/AxrrWioBXfQ2LbLbQMyDe4>
 

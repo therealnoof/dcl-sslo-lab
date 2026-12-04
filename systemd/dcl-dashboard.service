@@ -1,6 +1,6 @@
 # Live dashboard on Ubuntu A. Installed by: sudo ./deploy/install.sh classifier
 [Unit]
-Description=DCL lab dashboard
+Description=AI-Assisted Data Classification with SSLO - dashboard
 After=network-online.target
 Wants=network-online.target
 
