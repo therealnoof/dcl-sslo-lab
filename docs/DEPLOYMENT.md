@@ -197,8 +197,9 @@ the wizard in this order.
 2. **SSL Configuration**
    - Client-side: choose the **CA certificate and key** SSLO uses to forge server certificates.
      Note which one. You export it to the clients in Phase 4.
-   - Server-side: for the lab, set expired/untrusted certificate response control to **ignore**,
-     because the repo uses a self-signed cert. (Production: import `certs/repo.crt` into the
+   - Server-side: for the lab, set **Untrusted** and **Expired** certificate response control to
+     **ignore**, because the repo uses a self-signed cert. If you skip this, every connection is
+     reset with `SSL error (unknown_ca(48))`. (Production: import `certs/repo.crt` into the
      trusted CA bundle instead.)
 3. **Services List → Add Service → ICAP**
    - ICAP device: `CLASSIFIER_IP`, port `1344` (the classifier's service-side address, never its
@@ -326,6 +327,8 @@ cd /opt/dcl-lab && sudo git pull && sudo ./deploy/install.sh classifier   # or: 
 | --- | --- | --- |
 | ICAP service monitor red in SSLO | No route from SSLO to `CLASSIFIER_IP`, ufw blocking 1344, or service not running | `systemctl status dcl-icap`; `sudo ufw status`; from the BIG-IP bash shell, `nc -vz <CLASSIFIER_IP> 1344` |
 | `dcl-icap` fails with "Permission denied" on `logs/` | Files created as root after the install | Re-run `sudo ./deploy/install.sh classifier` (it resets ownership), and use the `dcl` alias for lab tools |
+| `curl` shows `Recv failure: Connection was reset` during the TLS handshake (even with `-k`) | SSLO's server-side check rejected the repo's self-signed certificate. Confirm with `tmsh modify sys db tm.rstcause.log value enable` and a tcpdump: the RST shows `SSL error (unknown_ca(48))` | SSLO **SSL Configuration → Server-side**: set **Untrusted** and **Expired** certificate response control to **ignore** and redeploy, or import `certs/repo.crt` into the server-side CA bundle |
+| `tcpdump` shows the SYN arriving with an empty `lis=` | No SSLO interception virtual matched: topology not deployed, wrong ingress VLAN, or the interception rule's destination was set to a single address | Interception rule destination `0.0.0.0/0` (or the repo IP), ingress VLAN = client VLAN; redeploy and check `tmsh list ltm virtual one-line \| grep sslo` |
 | Client gets a certificate warning | SSLO CA not trusted on the client | Redo 4.2 / 4.3; restart the browser |
 | Upload works but repo shows "no tag" | Client reached the repo without crossing SSLO (UDF gateway or management path), or the security policy rule didn't match | `tracert -d <REPO_IP>` from the client: first hop must be `SSLO_CLIENT_SELF`; hosts file must point `REPO_NAME` at the data-plane `REPO_IP`; check the rule uses `dcl_chain` |
 | SECRET docs are allowed | Same as above, or `block_at_or_above` changed in `config.yaml` | Check the dashboard: if the file isn't listed, ICAP never saw it |
