@@ -114,7 +114,7 @@ class IcapService:
         self.executor = ThreadPoolExecutor(max_workers=int(cfg["icap"].get("workers", 2)))
         # Duplicate protection: a browser re-sends an upload if the reply is slow.
         # Same file(s) to the same URL -> share the in-flight or recent result.
-        self.dedupe_ttl = int(cfg["icap"].get("dedupe_seconds", 120))
+        self.dedupe_ttl = int(cfg["icap"].get("dedupe_seconds", 30))
         self.inflight = {}   # key -> asyncio.Future (classification still running)
         self.recent = {}     # key -> (expiry time, verdict)
 
