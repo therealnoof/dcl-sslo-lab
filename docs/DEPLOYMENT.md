@@ -56,7 +56,7 @@ place of the two separate installs.
 
 ```bash
 sudo apt update && sudo apt install -y git
-sudo git clone https://github.com/therealnoof/dcl-sslo-lab.git /opt/dcl-lab   # private: token or deploy key
+sudo git clone https://github.com/therealnoof/dcl-sslo-lab.git /opt/dcl-lab
 cd /opt/dcl-lab
 ```
 
@@ -117,8 +117,8 @@ by at least `spillage_margin`. Small embedding models give bunched-up absolute s
 ranking between categories is reliable, so the rule compares categories rather than using one
 fixed cutoff.
 
-If the report says "Clean separation", you can leave `spillage_margin: 0.0` or set it to the
-suggested value (`sudo nano config.yaml`). If the ranges overlap, add seed sentences to
+The shipped default is `spillage_margin: 0.02` (calibrated in UDF: spillage min +0.056, clean max
+-0.015). If the report says "Clean separation", keep it or set the suggested value (`sudo nano config.yaml`). If the ranges overlap, add seed sentences to
 `examples/` for the categories being confused and re-run. If any `.png` or `.scan.pdf` file
 shows a label mismatch, that's OCR; note the file name.
 
@@ -190,10 +190,23 @@ the wizard in this order.
 - VLANs and self IPs for the client side (`SSLO_CLIENT_SELF` on `CLIENT_NET`), the outbound side
   (`OUTBOUND_NET`) and a path to `SERVICE_NET`.
 - A route or gateway so SSLO can reach `REPO_IP` (egress) and `CLASSIFIER_IP` (ICAP).
+- SSL Orchestrator provisioned: `tmsh list sys provision sslo one-line` shows `level nominal`.
+
+### ✅ Check 2.5 — the BIG-IP data plane reaches both servers
+
+From the BIG-IP bash shell, before the wizard:
+
+```bash
+nc -vz <CLASSIFIER_IP> 1344                                   # ICAP: succeeded / open
+curl -sk -o /dev/null -w "%{http_code}\n" https://<REPO_IP>/  # repo: 200
+```
+
+If `nc` fails, check ufw on the classifier and that you used its service-side IP, not 10.1.1.x.
 
 ### 3.2 Guided Configuration
 
-1. **Topology Properties:** L3 Outbound. Protocol: TCP. IP family: IPv4.
+1. **Topology Properties:** L3 Outbound, **transparent proxy**. Protocol: TCP. IP family: IPv4.
+   There is no VIP for clients in this mode; they send traffic to the repo itself and SSLO intercepts it.
 2. **SSL Configuration**
    - Client-side: choose the **CA certificate and key** SSLO uses to forge server certificates.
      **Don't use `/Common/default.crt`**: it's the device's self-signed certificate, not a CA, so
@@ -238,7 +251,10 @@ the wizard in this order.
    - Add a rule: destination address `REPO_IP` (or the SNI / host `REPO_NAME`).
      Action **Allow**, SSL Forward Proxy action **Intercept**, service chain `dcl_chain`.
    - Leave the default rule as it is (bypass or intercept without a chain).
-6. **Interception Rule:** ingress VLAN = client VLAN.
+6. **Interception Rule:** ingress VLAN = client VLAN. Source `0.0.0.0/0` (or `CLIENT_NET`),
+   **destination `0.0.0.0/0`** (or `REPO_IP/32`), port any (or 443). The destination field means
+   "which destinations to intercept", **not** a listener address: setting it to a single address
+   such as `10.1.20.20` leaves the repo traffic unmatched (tcpdump shows an empty `lis=`).
 7. **Egress Setting:** egress VLAN = the one on `OUTBOUND_NET`, **SNAT automap**. The gateway can be
    the default route when the repo is directly connected (as in this blueprint); if your version
    requires a gateway pool, use the UDF gateway on that subnet (here 10.1.10.1).
@@ -263,25 +279,57 @@ Use the CA certificate from 3.2 (`dcl-sslo-ca.crt`), **not** `ca-bundle.crt` (th
 public root bundle) and not `default.crt`. To print it from the BIG-IP:
 
 ```bash
-tmsh list ltm profile client-ssl recursive one-line | grep -i sslo | grep -o "proxy-ca-cert [^ ]*"
-cat "$(tmsh list sys file ssl-cert dcl-sslo-ca.crt cache-path | awk '/cache-path/{print $2}')"
+tmsh list ltm profile client-ssl recursive | grep -B3 -A1 "usage CA"     # which CA SSLO signs with
+D=/config/filestore/files_d/Common_d/certificate_d
+cat "$D/$(ls $D | grep -i dcl-sslo-ca | tail -1)"                          # print it
 ```
+
+Or simply `cat /tmp/dcl-sslo-ca.crt` on the host where you created it.
 
 Save the PEM text as `sslo-ca.crt` on each client.
 
 ### 4.2 Windows client
 
-In an **Administrator** PowerShell:
+Run these in an **elevated** PowerShell (right-click → **Run as administrator**). Being logged in
+as Administrator isn't enough: without elevation the route and hosts changes fail or silently
+don't apply.
+
+**Get the lab files** (the repo is public; no git needed):
 
 ```powershell
-certutil -addstore -f Root C:\lab\sslo-ca.crt
-Add-Content C:\Windows\System32\drivers\etc\hosts "<REPO_IP>  <REPO_NAME>"
-route -p add <OUTBOUND_NET address> mask 255.255.255.0 <SSLO_CLIENT_SELF>
-#   this blueprint: route -p add 10.1.10.0 mask 255.255.255.0 10.1.20.10
-tracert -d -h 3 <REPO_IP>     # first hop must be SSLO_CLIENT_SELF
+mkdir C:\lab -Force | Out-Null
+curl.exe -L -o C:\lab\dcl.zip https://github.com/therealnoof/dcl-sslo-lab/archive/refs/heads/main.zip
+Expand-Archive C:\lab\dcl.zip -DestinationPath C:\lab -Force
+Rename-Item C:\lab\dcl-sslo-lab-main C:\lab\dcl-lab
 ```
 
-Copy the `sample_corpus` folder and `clients\Send-Docs.ps1` to `C:\lab\` (or clone the repo).
+The sample documents are then in `C:\lab\dcl-lab\sample_corpus\`. (Red `NativeCommandError`
+text from `curl.exe` is just its progress output.)
+
+**Trust the signing CA, add the hosts entry and the route:**
+
+```powershell
+certutil -addstore -f Root C:\lab\sslo-ca.crt          # must report your lab CA's name
+Add-Content C:\Windows\System32\drivers\etc\hosts "<REPO_IP>  <REPO_NAME>"
+ipconfig /flushdns
+route -p add <OUTBOUND_NET address> mask 255.255.255.0 <SSLO_CLIENT_SELF>
+#   this blueprint: route -p add 10.1.10.0 mask 255.255.255.0 10.1.20.10
+#   (New-NetRoute -PolicyStore PersistentStore fails on its own; route -p is simpler)
+```
+
+**Prove the path goes through SSLO.** `tracert` is misleading here (the BIG-IP may not show as a
+hop), so check the source address instead:
+
+```powershell
+Test-NetConnection <REPO_NAME> -Port 443 | Select-Object SourceAddress, TcpTestSucceeded
+```
+
+`SourceAddress` must be the client's data-plane IP (here 10.1.20.50), **not** its management
+address (10.1.1.x). A management source means the upload would bypass SSLO.
+
+**Browser:** use Chrome, or Edge if present. On Windows Server with only Internet Explorer, turn off
+IE Enhanced Security Configuration (Server Manager → Local Server) and allow file downloads in
+the Internet zone; Chrome avoids both.
 
 ### 4.3 Ubuntu client (optional)
 
@@ -303,14 +351,14 @@ $ssl = New-Object Net.Security.SslStream($tcp.GetStream(), $false, {$true})
 $ssl.AuthenticateAsClient('<REPO_NAME>'); $ssl.RemoteCertificate.Issuer; $tcp.Close()
 ```
 
-It must be your lab CA (`CN=DCL Lab SSLO CA, O=F5 Lab`). `CN=Unknown CA` means SSLO couldn't
+It must be your lab signing CA (for example `CN=DCL Lab SSLO CA, O=F5 Lab`). `CN=Unknown CA` means SSLO couldn't
 validate the repo's certificate (see Troubleshooting).
 
 From the Windows client:
 
 ```powershell
-curl.exe -s --ssl-no-revoke -F "file=@C:\lab\sample_corpus\unclassified_01.txt" https://<REPO_NAME>/upload
-curl.exe -s --ssl-no-revoke -o NUL -w "%{http_code}" -F "file=@C:\lab\sample_corpus\secret_02.docx" https://<REPO_NAME>/upload
+curl.exe -s --ssl-no-revoke -F "file=@C:\lab\dcl-lab\sample_corpus\unclassified_01.txt" https://<REPO_NAME>/upload
+curl.exe -s --ssl-no-revoke -o NUL -w "%{http_code}" -F "file=@C:\lab\dcl-lab\sample_corpus\secret_02.docx" https://<REPO_NAME>/upload
 ```
 
 Expected:
@@ -331,6 +379,9 @@ Expected:
 ```bash
 # Ubuntu A
 sudo truncate -s 0 /opt/dcl-lab/logs/events.jsonl && sudo systemctl restart dcl-icap
+# BIG-IP: make sure troubleshooting logging is off
+tmsh modify sys db tm.rstcause.log value disable
+tmsh modify sys db log.ssl.level value Warning
 # Ubuntu B
 sudo systemctl stop dcl-repo && sudo find /opt/dcl-lab/repo_store -type f -delete && sudo systemctl start dcl-repo
 ```
@@ -344,7 +395,8 @@ sudo systemctl stop dcl-repo && sudo find /opt/dcl-lab/repo_store -type f -delet
 ### Run
 
 ```powershell
-.\Send-Docs.ps1 -Repo https://<REPO_NAME> -Folder .\sample_corpus -Pause 2
+cd C:\lab\dcl-lab
+.\clients\Send-Docs.ps1 -Repo https://<REPO_NAME> -Folder .\sample_corpus -Pause 2
 ```
 
 Validated in UDF: with the internal-CA repo certificate trusted server-side and the lab signing CA trusted on Windows, the client sees issuer `CN=DCL Lab SSLO CA 2` and no warnings. If the client doesn't trust the certificate SSLO presents yet, add `-Insecure` (curl `-k`).
